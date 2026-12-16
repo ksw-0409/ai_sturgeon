@@ -1,0 +1,416 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>맵 편집기</title>
+<link rel="icon" href="data:,">
+<style>
+:root {
+  --ink: #22304f; --soft: #5d6a86; --line: #c3cede; --paper: #e6edf5; --panel: #f7f9fc;
+  --pick: #c2286b; --go: #22304f; --bad: #a3271f;
+}
+* { box-sizing: border-box; }
+html, body { height: 100%; margin: 0; }
+body {
+  display: grid; grid-template: minmax(0, 1fr) auto / minmax(0, 1fr) 296px;
+  color: var(--ink); background: var(--paper);
+  font: 14px/1.5 "Pretendard", "Malgun Gothic", "Apple SD Gothic Neo", "Noto Sans KR", sans-serif;
+}
+button, input { font: inherit; color: inherit; }
+:focus-visible { outline: 3px solid var(--pick); outline-offset: 2px; }
+
+.stage { display: flex; flex-direction: column; min-width: 0; }
+.view { display: flex; align-items: center; gap: 18px; padding: 12px 20px; }
+.view label { display: flex; align-items: center; gap: 6px; cursor: pointer; }
+.view .size { margin-left: auto; color: var(--soft); font-variant-numeric: tabular-nums; }
+.scroll { flex: 1; overflow: auto; display: flex; padding: 4px 20px 20px; }
+.scroll canvas { margin: auto; display: block; cursor: col-resize; touch-action: pan-y; }
+.status { min-height: 45px; padding: 10px 20px; border-top: 1px solid var(--line); }
+.status.bad { color: var(--bad); font-weight: 600; }
+
+aside { grid-row: 1 / 3; grid-column: 2; overflow: auto; padding: 20px; background: var(--panel); border-left: 1px solid var(--line); }
+h1 { margin: 0 0 18px; font-size: 20px; line-height: 1.3; }
+h2 { margin: 24px 0 2px; font-size: 15px; }
+.note { margin: 0 0 10px; color: var(--soft); font-size: 13px; }
+.row { display: grid; grid-template-columns: 22px 1fr auto; align-items: center; gap: 8px; padding: 7px 0; }
+.row canvas { width: 22px; height: 22px; }
+.row small { display: block; color: var(--soft); font-size: 12px; line-height: 1.3; }
+.step { display: flex; align-items: center; }
+.step button { width: 28px; height: 28px; padding: 0; border: 1px solid var(--line); background: #fff; cursor: pointer; }
+.step button:first-child { border-radius: 4px 0 0 4px; }
+.step button:last-child { border-radius: 0 4px 4px 0; }
+.step button:hover { background: var(--paper); }
+.step output { width: 46px; height: 28px; line-height: 26px; text-align: center; border: solid var(--line); border-width: 1px 0; background: #fff; font-variant-numeric: tabular-nums; }
+.step output.auto { color: var(--soft); }
+.check { display: flex; gap: 8px; align-items: flex-start; margin-top: 14px; cursor: pointer; }
+.check input { margin-top: 4px; }
+.check small { display: block; color: var(--soft); font-size: 12px; line-height: 1.4; }
+.field { display: grid; grid-template-columns: 1fr auto; gap: 4px 10px; margin-bottom: 12px; }
+.field input[type=range] { grid-column: 1 / 3; width: 100%; accent-color: var(--ink); }
+.field input[type=number] { width: 92px; padding: 4px 8px; border: 1px solid var(--line); border-radius: 4px; background: #fff; }
+.main { width: 100%; margin-top: 18px; padding: 11px; border: 0; border-radius: 6px; color: #fff; background: var(--go); font-weight: 700; cursor: pointer; }
+.main.part { background: var(--pick); }
+.main:disabled { opacity: .55; cursor: progress; }
+.plain { width: 100%; margin-top: 8px; padding: 8px; border: 1px solid var(--line); border-radius: 6px; background: #fff; cursor: pointer; }
+.plain:disabled { color: var(--soft); cursor: default; }
+
+.history { grid-column: 1; display: flex; gap: 10px; padding: 10px 20px 14px; overflow-x: auto; border-top: 1px solid var(--line); background: var(--panel); min-height: 86px; }
+.history button { flex: none; padding: 3px; border: 2px solid transparent; border-radius: 4px; background: none; cursor: pointer; }
+.history button[aria-current=true] { border-color: var(--ink); }
+.history canvas { display: block; }
+h2.first { margin-top: 0; }
+.safe { grid-template-columns: minmax(0, 1fr) auto; margin-top: 8px; }
+.file { grid-template-columns: minmax(0, 1fr) auto; }
+.file small { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.file .plain { width: auto; margin: 0; padding: 5px 12px; }
+.gap { height: 22px; }
+[hidden] { display: none !important; }
+@media (max-width: 760px) {
+  html, body { height: auto; }
+  body { display: block; }
+  .scroll { min-height: 300px; }
+  aside { border-left: 0; border-top: 1px solid var(--line); }
+}
+</style>
+</head>
+<body>
+<main class="stage">
+  <div class="view">
+    <label><input type="checkbox" id="showPath" checked> 이동 경로</label>
+    <label><input type="checkbox" id="showGrid" checked> 격자</label>
+    <label>확대 <input type="range" id="zoom" min="10" max="48" value="26" aria-label="확대"></label>
+    <span class="size" id="size"></span>
+  </div>
+  <div class="scroll"><canvas id="map" aria-label="생성된 맵. 가로로 끌면 구간을 선택합니다."></canvas></div>
+  <div class="status" id="status" role="status"></div>
+</main>
+
+<aside>
+  <h1>맵 편집기</h1>
+  <h2 class="first">학습할 맵</h2>
+  <p class="note" id="sampleText"></p>
+  <div class="row file"><div>맵 이미지<small id="imageName"></small></div><button class="plain" id="pickImage">파일 선택</button></div>
+  <div class="row file"><div>lvl 파일<small id="levelName"></small></div><button class="plain" id="pickLevel">파일 선택</button></div>
+  <button class="plain" id="useBasic" hidden>기본 샘플로 돌아가기</button>
+  <input type="file" id="imageFile" accept="image/png,image/jpeg,image/gif,image/webp,image/bmp" hidden>
+  <input type="file" id="levelFile" hidden>
+  <div class="gap"></div>
+  <div class="field"><label for="cols">맵 길이</label><span id="colsText"></span>
+    <input type="range" id="cols" min="16" max="64" value="32"></div>
+  <div class="field"><label for="seed">난수 번호</label><input type="number" id="seed" min="1" value="1"></div>
+  <p class="note">번호와 조건이 같으면 보통 같은 맵이 나옵니다.</p>
+
+  <h2>타일 수</h2>
+  <p class="note" id="scope"></p>
+  <div id="controls"></div>
+
+  <label class="check"><input type="checkbox" id="keepHeight" checked><span>샘플 높이 지키기<small>블록을 학습한 맵과 같은 높이에만 놓습니다.</small></span></label>
+  <div class="row safe"><div>시작 안전 구역<small id="safeText"></small></div>
+    <div class="step"><button id="safeLess" aria-label="시작 안전 구역 줄이기">−</button><output id="safe"></output><button id="safeMore" aria-label="시작 안전 구역 늘리기">+</button></div></div>
+
+  <button class="main" id="make">맵 만들기</button>
+  <button class="plain" id="next">다른 맵 보기</button>
+  <button class="plain" id="clear" hidden>구간 선택 해제</button>
+  <button class="plain" id="save">JSON으로 저장</button>
+</aside>
+
+<nav class="history" id="history" aria-label="만든 맵 목록"></nav>
+
+<script>
+const $ = id => document.getElementById(id);
+const CONTROLS = [
+  { id: 'item',  tile: 'Q', name: '아이템', unit: '개', max: 20, count: s => num(s, 'Q') + num(s, '?') },
+  { id: 'gap',   tile: 'gap', name: '구멍', unit: '칸', max: 24, count: s => num(s.slice(-1), '-') },
+  { id: 'brick', tile: 'S', name: '벽돌', unit: '개', max: 40, count: s => num(s, 'S') },
+  { id: 'pipe',  tile: '<', name: '파이프', unit: '개', max: 6, count: s => num(s, '<') },
+  { id: 'enemy', tile: 'E', name: '적', unit: '마리', max: 20, count: s => num(s, 'E') },
+];
+const num = (rows, text) => rows.join('').split(text).length - 1;
+
+const want = {};          // 타일별 목표 수. 없으면 자동
+let safeStart = 5;        // 시작에서 이 칸 수 안에는 구멍과 적이 없다. 0이면 끔
+const maps = [];          // 만든 맵들
+let now = -1;             // 보고 있는 맵 번호
+let pick = null;          // 선택한 열 구간 [시작, 끝)
+let drag = null;
+let making = false;
+let sample = null;        // 이미지와 lvl을 겹친 샘플 {size, grid, texts, tileset, pictures, imageName, levelName}. 없으면 기본 샘플
+let chosen = {};          // 아직 짝이 안 맞은 파일 {image, level}
+
+// ---- 그리기
+
+function drawTile(g, text, x, y, s) {
+  const box = (color, a, b, w, h) => { g.fillStyle = color; g.fillRect(x + a * s, y + b * s, w * s, h * s); };
+  if (text === 'X') { box('#3d5a73', 0, 0, 1, 1); box('#54748f', 0, 0, 1, .16); }
+  else if (text === 'S') { box('#b4694a', 0, 0, 1, 1); box('#8f4f36', 0, .46, 1, .08); box('#8f4f36', .46, 0, .08, .46); box('#8f4f36', .2, .54, .08, .46); box('#8f4f36', .72, .54, .08, .46); }
+  else if (text === 'Q') {
+    box('#f0b429', 0, 0, 1, 1); box('#c98a0c', 0, .88, 1, .12);
+    g.fillStyle = '#fff6da'; g.beginPath();
+    g.moveTo(x + .5 * s, y + .18 * s); g.lineTo(x + .74 * s, y + .45 * s); g.lineTo(x + .5 * s, y + .72 * s); g.lineTo(x + .26 * s, y + .45 * s); g.fill();
+  }
+  else if (text === '<') { box('#6f62b5', 0, 0, 1, 1); box('#9488d4', 0, 0, 1, .22); }
+  else if (text === '>') { box('#6f62b5', 0, 0, 1, 1); box('#9488d4', 0, 0, 1, .22); }
+  else if (text === '[') { box('#6f62b5', .12, 0, .88, 1); box('#9488d4', .26, 0, .12, 1); }
+  else if (text === ']') { box('#6f62b5', 0, 0, .88, 1); }
+  else if (text === '{' || text === '}') {
+    const color = text === '{' ? '#2c8f7b' : '#c2286b';
+    box('#22304f', .24, .06, .1, .94);
+    g.fillStyle = color; g.beginPath();
+    g.moveTo(x + .34 * s, y + .06 * s); g.lineTo(x + .92 * s, y + .28 * s); g.lineTo(x + .34 * s, y + .5 * s); g.fill();
+  }
+  else if (text === 'E') { g.fillStyle = '#b3261e'; g.beginPath(); g.arc(x + .5 * s, y + .58 * s, .4 * s, 0, 7); g.fill(); box('#fff', .28, .42, .14, .2); box('#fff', .58, .42, .14, .2); }
+  else if (text === 'gap') { box('#3d5a73', 0, .55, .25, .45); box('#3d5a73', .75, .55, .25, .45); }
+}
+
+function fit(canvas, w, h) {
+  const r = window.devicePixelRatio || 1;
+  canvas.width = Math.round(w * r); canvas.height = Math.round(h * r);
+  canvas.style.width = w + 'px'; canvas.style.height = h + 'px';
+  const g = canvas.getContext('2d');
+  g.setTransform(r, 0, 0, r, 0, 0);
+  return g;
+}
+
+function drawTiles(g, m, s) {
+  g.imageSmoothingEnabled = false;
+  m.tiles.forEach((row, rr) => [...row].forEach((text, cc) => {
+    if (m.images) g.drawImage(m.sample.pictures[m.images[rr][cc]], cc * s, rr * s, s, s);
+    else drawTile(g, text, cc * s, rr * s, s);
+  }));
+}
+
+function drawEnds(g, m, s) {     // 맵 이미지에는 시작과 끝 표시가 없어서 깃발을 덧그린다
+  if (!m.images) return;
+  const first = m.path[0], last = m.path[m.path.length - 1];
+  drawTile(g, '{', first[1] * s, first[0] * s, s);
+  drawTile(g, '}', last[1] * s, last[0] * s, s);
+}
+
+const RULER = 22;
+function draw() {
+  const m = maps[now], s = +$('zoom').value;
+  const cols = m ? m.width : +$('cols').value, ROWS = m ? m.height : 14;
+  const g = fit($('map'), cols * s + 1, ROWS * s + 1 + RULER);
+  g.fillStyle = '#fbfcfe'; g.fillRect(0, 0, cols * s, ROWS * s);
+  if (m) { drawTiles(g, m, s); drawEnds(g, m, s); }
+  if ($('showGrid').checked) {
+    g.strokeStyle = 'rgba(34,48,79,.13)'; g.lineWidth = 1; g.beginPath();
+    for (let c = 0; c <= cols; c++) { g.moveTo(c * s + .5, 0); g.lineTo(c * s + .5, ROWS * s); }
+    for (let r = 0; r <= ROWS; r++) { g.moveTo(0, r * s + .5); g.lineTo(cols * s, r * s + .5); }
+    g.stroke();
+  }
+  if (m && $('showPath').checked) drawPath(g, m.path, s);
+  g.fillStyle = '#5d6a86'; g.font = '11px sans-serif'; g.textAlign = 'center';
+  for (let c = 0; c < cols; c += s < 16 ? 10 : 5) g.fillText(c + 1, (c + .5) * s, ROWS * s + 16);
+  const p = drag ? range(drag) : pick;
+  if (p) {
+    g.fillStyle = 'rgba(194,40,107,.13)'; g.fillRect(p[0] * s, 0, (p[1] - p[0]) * s, ROWS * s);
+    g.strokeStyle = '#c2286b'; g.lineWidth = 3; g.strokeRect(p[0] * s + 1.5, 1.5, (p[1] - p[0]) * s - 2, ROWS * s - 2);
+  }
+}
+
+function drawPath(g, path, s) {
+  const at = ([r, c]) => [(c + .5) * s, (r + .5) * s];
+  g.lineJoin = g.lineCap = 'round';
+  g.beginPath(); g.moveTo(...at(path[0]));
+  for (let i = 1; i < path.length; i++) {
+    const [x0] = at(path[i - 1]), [x, y] = at(path[i]);
+    if (path[i][0] < path[i - 1][0]) g.quadraticCurveTo(x0, y, x, y); else g.lineTo(x, y);
+  }
+  const w = Math.max(2, s * .12);
+  g.strokeStyle = 'rgba(255,255,255,.85)'; g.lineWidth = w + 3; g.stroke();     // 그림 배경에서도 보이게
+  g.strokeStyle = '#1f7d6a'; g.lineWidth = w; g.stroke();
+}
+
+// ---- 오른쪽 조절판
+
+for (const c of CONTROLS) {
+  const row = document.createElement('div');
+  row.className = 'row';
+  row.innerHTML = `<canvas></canvas><div>${c.name}<small></small></div>
+    <div class="step"><button aria-label="${c.name} 줄이기">−</button><output></output><button aria-label="${c.name} 늘리기">+</button></div>`;
+  drawTile(fit(row.querySelector('canvas'), 22, 22), c.tile, 0, 0, 22);
+  const [less, more] = row.querySelectorAll('button');
+  const base = () => want[c.id] ?? (maps[now] ? c.count(part(maps[now].tiles)) : 0);
+  less.onclick = () => { if (want[c.id] === 0) delete want[c.id]; else want[c.id] = Math.max(0, base() - 1); panel(); };
+  more.onclick = () => { want[c.id] = Math.min(c.max, base() + 1); panel(); };
+  row.querySelector('output').onclick = () => { delete want[c.id]; panel(); };
+  row.querySelector('output').title = '누르면 자동으로 돌아갑니다';
+  c.row = row;
+  $('controls').append(row);
+}
+
+const part = tiles => pick ? tiles.map(row => row.slice(...pick)) : tiles;
+
+function panel() {
+  const m = maps[now];
+  const has = text => sample ? sample.texts.some(row => row.includes(text) || (text === 'Q' && row.includes('?'))) : text !== 'E';
+  for (const c of CONTROLS) {
+    c.row.hidden = c.id !== 'gap' && !has(c.tile);
+    if (c.row.hidden) delete want[c.id];
+    const out = c.row.querySelector('output'), v = want[c.id];
+    out.textContent = v === undefined ? '자동' : v ? `${v}~${v + 2}` : '없음';
+    out.className = v === undefined ? 'auto' : '';
+    c.row.querySelector('small').textContent = m ? `지금 ${c.count(part(m.tiles))}${c.unit}` : '';
+  }
+  $('sampleText').textContent = sample ? `${sample.texts[0].length}열 ${sample.texts.length}행 맵을 학습했습니다.` : '지금은 기본 샘플을 씁니다. 같은 맵의 이미지와 lvl을 고르면 그 맵을 학습합니다.';
+  for (const kind of ['image', 'level']) $(kind + 'Name').textContent = chosen[kind]?.name ?? (chosen.image || chosen.level ? '아직 안 고름' : sample ? sample[kind + 'File'] : '기본 샘플');
+  $('useBasic').hidden = !sample;
+  for (const id of ['pickImage', 'pickLevel', 'useBasic']) $(id).disabled = making;
+  const name = pick && `${pick[0] + 1}~${pick[1]}열`;
+  $('scope').textContent = pick ? `선택한 ${name}에만 적용합니다.` : '맵 전체에 적용합니다. 맵을 가로로 끌면 구간을 고를 수 있습니다.';
+  $('make').textContent = pick ? `${name}만 다시 만들기` : '맵 만들기';
+  $('make').className = pick ? 'main part' : 'main';
+  $('clear').hidden = !pick;
+  $('colsText').textContent = $('cols').value + '열';
+  $('cols').disabled = !!pick;
+  $('safe').textContent = safeStart ? `${safeStart}칸` : '끔';
+  $('safe').className = safeStart ? '' : 'auto';
+  $('safeText').textContent = safeStart ? `시작에서 ${safeStart}칸 안에는 구멍과 적이 없습니다.` : '시작하자마자 구멍이나 적이 나올 수 있습니다.';
+  $('make').disabled = $('next').disabled = making;
+  $('save').disabled = !m;
+  $('size').textContent = m ? `${m.width}열 ${m.height}행` : '';
+  draw();
+}
+
+function say(text, bad) { $('status').textContent = text; $('status').className = bad ? 'status bad' : 'status'; }
+
+// ---- 맵 만들기
+
+async function make() {
+  if (making) return;
+  making = true;
+  const began = Date.now(), sec = () => ((Date.now() - began) / 1000).toFixed(1);
+  const clock = setInterval(() => say(`맵을 만드는 중입니다. ${sec()}초`), 100);
+  panel();
+  const req = { cols: +$('cols').value, seed: Math.max(1, Math.floor(+$('seed').value) || 1), counts: want, keepHeight: $('keepHeight').checked, safeStart };
+  const used = sample;
+  if (used) req.sample = { grid: used.grid, texts: used.texts };
+  if (pick) Object.assign(req, { cols: maps[now].width, tiles: maps[now].tiles, images: maps[now].images, section: pick });
+  let text, bad = false;
+  try {
+    const res = await fetch('/api/generate', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(req) });
+    const data = await res.json();
+    if (!res.ok) throw new Error(data.error);
+    maps.push({ ...data, sample: used });
+    show(maps.length - 1, true);
+    text = `${sec()}초 만에 만들었습니다.`;
+  } catch (err) {
+    bad = true;
+    text = err instanceof TypeError ? '서버에 연결할 수 없습니다. app.py가 실행 중인지 확인해 주세요.' : err.message;
+  }
+  clearInterval(clock);
+  making = false;
+  say(text, bad);
+  panel();
+}
+
+function show(index, keepPick) {
+  now = index;
+  if (!keepPick) pick = null;
+  sample = maps[now].sample;
+  $('cols').value = maps[now].width;
+  $('history').replaceChildren(...maps.map((m, i) => {
+    const b = document.createElement('button'), c = document.createElement('canvas'), s = 56 / m.height;
+    b.setAttribute('aria-label', `${i + 1}번째 맵 보기`);
+    b.setAttribute('aria-current', i === now);
+    const g = fit(c, m.width * s, m.height * s);
+    g.fillStyle = '#fff'; g.fillRect(0, 0, m.width * s, m.height * s);
+    drawTiles(g, m, s);
+    b.append(c);
+    b.onclick = () => { if (!making) show(i); };
+    return b;
+  }));
+  $('history').children[now].scrollIntoView({ block: 'nearest', inline: 'nearest' });
+  panel();
+}
+
+$('make').onclick = make;
+$('next').onclick = () => { $('seed').value = (Math.floor(+$('seed').value) || 1) + 1; make(); };
+$('safeLess').onclick = () => { safeStart = Math.max(0, safeStart - 1); panel(); };
+$('safeMore').onclick = () => { safeStart = Math.min(16, safeStart + 1); panel(); };
+$('clear').onclick = () => { pick = null; panel(); };
+$('save').onclick = () => {
+  const a = document.createElement('a');
+  a.href = URL.createObjectURL(new Blob([JSON.stringify(saved(maps[now]))], { type: 'application/json' }));
+  a.download = `map-${now + 1}.json`;
+  a.click();
+  setTimeout(() => URL.revokeObjectURL(a.href), 1000);
+  say(`${a.download} 파일로 저장했습니다.`);
+};
+// 이미지 샘플이면 타일 그림도 함께 저장해서 파일 하나로 맵을 다시 그릴 수 있게 한다
+function saved({ sample: s, ...m }) { return s ? { ...m, tileSize: s.size, tileset: s.tileset } : m; }
+
+// ---- 이미지와 lvl 불러오기
+
+const loadPicture = src => new Promise((ok, no) => { const i = new Image(); i.onload = () => ok(i); i.onerror = no; i.src = src; });
+
+async function pickFile(kind, input) {
+  const file = input.files[0];
+  input.value = '';
+  if (!file) return;
+  const data = await new Promise(ok => {
+    const reader = new FileReader();
+    reader.onload = () => ok(reader.result);
+    if (kind === 'image') reader.readAsDataURL(file); else reader.readAsText(file);
+  });
+  chosen[kind] = { name: file.name, data: kind === 'image' ? data.split(',')[1] : data };
+  panel();
+  if (!chosen.image) return say('같은 맵의 이미지도 골라 주세요.');
+  if (!chosen.level) return say('같은 맵의 lvl 파일도 골라 주세요.');
+  say('이미지와 lvl을 겹쳐 보는 중입니다.');
+  try {
+    const res = await fetch('/api/sample', { method: 'POST', headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ image: chosen.image.data, level: chosen.level.data }) });
+    const found = await res.json();
+    if (!res.ok) throw new Error(found.error);
+    found.pictures = await Promise.all(found.tileset.map(loadPicture));
+    useSample({ ...found, imageFile: chosen.image.name, levelFile: chosen.level.name });
+  } catch (err) {
+    say(err instanceof TypeError ? '서버에 연결할 수 없습니다. app.py가 실행 중인지 확인해 주세요.' : err.message, true);
+  }
+}
+function useSample(next) {
+  sample = next; pick = null; chosen = {};
+  for (const key in want) delete want[key];
+  make();
+}
+$('pickImage').onclick = () => $('imageFile').click();
+$('pickLevel').onclick = () => $('levelFile').click();
+$('imageFile').onchange = () => pickFile('image', $('imageFile'));
+$('levelFile').onchange = () => pickFile('level', $('levelFile'));
+$('useBasic').onclick = () => useSample(null);
+$('cols').oninput = panel;
+for (const id of ['showPath', 'showGrid', 'zoom']) $(id).oninput = draw;
+
+// ---- 구간 선택
+
+const range = ([a, b]) => [Math.min(a, b), Math.max(a, b) + 1];
+const colAt = e => {
+  const x = e.clientX - $('map').getBoundingClientRect().left;
+  return Math.max(0, Math.min(maps[now].width - 1, Math.floor(x / +$('zoom').value)));
+};
+$('map').onpointerdown = e => {
+  if (now < 0 || making) return;
+  $('map').setPointerCapture(e.pointerId);
+  drag = [colAt(e), colAt(e)];
+  draw();
+};
+$('map').onpointermove = e => { if (drag) { drag[1] = colAt(e); draw(); } };
+$('map').onpointerup = () => {
+  if (!drag) return;
+  const p = range(drag);
+  drag = null;
+  pick = p[1] - p[0] > 1 ? p : null;     // 그냥 누르면 선택 해제
+  panel();
+};
+$('map').onpointercancel = () => { drag = null; draw(); };
+window.onkeydown = e => { if (e.key === 'Escape') { pick = null; panel(); } };
+window.onresize = draw;
+
+panel();
+make();
+</script>
+</body>
+</html>
