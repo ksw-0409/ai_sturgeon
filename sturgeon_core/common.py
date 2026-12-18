@@ -1,6 +1,7 @@
 """타일 기호, 레벨 파일 읽기 같은 공통 코드."""
 
 OPEN_TEXTS = '-Eo'  # 지나갈 수 있는 칸: 빈 칸, 적, 동전
+EMPTY_TEXT = '-'
 GROUND_TEXT = 'X'  # 땅
 ENEMY_TEXT = 'E'
 START_TEXT = '{'

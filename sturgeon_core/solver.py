@@ -11,6 +11,8 @@ from .common import check
 
 FAST_PART = 0.25    # 제한 시간 중 빠른 방식(usc)에 쓸 비율
 GOOD_ENOUGH = 10    # bb 방식에서 답을 찾은 뒤 더 나은 답을 찾아볼 최대 시간(초)
+QUICK_FAST = 6      # quick일 때 빠른 방식(usc)에 쓸 최대 시간(초)
+QUICK_ENOUGH = 4    # quick일 때의 GOOD_ENOUGH
 
 
 class Solver:
@@ -72,25 +74,27 @@ class Solver:
         """lits가 모두 참인 경우를 금지한다. penalty가 있으면 벌점을 내고 허용한다."""
         self._backend.add_rule(list(penalty), list(lits))
 
-    def solve(self, time_limit=120, partial=False):
+    def solve(self, time_limit=120, partial=False, quick=False):
         """답을 찾으면 True, 없으면 False. 시간 안에 하나도 못 찾으면 TimeoutError.
 
         usc는 새 맵에서 빠르지만 중간 답이 없고, bb는 답을 찾은 뒤 점점 개선한다.
         그래서 usc로 먼저 풀고 늦어지면 bb로 바꾼다. partial(일부가 고정된 맵)이면 bb만 쓴다.
+        quick이면 빠른 방식을 오래 붙잡지 않고, 답을 찾은 뒤에도 짧게만 개선한다.
         """
         self._backend.__exit__(None, None, None)
         done = False
         if not partial:
-            done = self._run('usc', time_limit * FAST_PART)
-            time_limit *= 1 - FAST_PART
+            fast_limit = min(QUICK_FAST, time_limit * FAST_PART) if quick else time_limit * FAST_PART
+            done = self._run('usc', fast_limit)
+            time_limit -= fast_limit
         if not done:
-            done = self._run('bb', time_limit)
+            done = self._run('bb', time_limit, QUICK_ENOUGH if quick else GOOD_ENOUGH)
         if self._true is None and not done:
             raise TimeoutError
         self.optimal = done and self._true is not None
         return self._true is not None
 
-    def _run(self, strategy, time_limit):
+    def _run(self, strategy, time_limit, good_enough=GOOD_ENOUGH):
         """끝까지 풀었으면 True. 시간이 다 되면 그때까지 찾은 답을 남기고 False."""
         self._ctl.configuration.solver.opt_strategy = strategy
         found_at = None
@@ -105,7 +109,7 @@ class Solver:
         with self._ctl.solve(on_model=on_model, async_=True) as handle:
             while not handle.wait(0.1):
                 now = time.monotonic()
-                if now - began > time_limit or (found_at and now - found_at > GOOD_ENOUGH):
+                if now - began > time_limit or (found_at and now - found_at > good_enough):
                     handle.cancel()
                     return False
             return bool(handle.get().exhausted)

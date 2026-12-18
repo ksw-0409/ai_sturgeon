@@ -13,24 +13,59 @@
 * { box-sizing: border-box; }
 html, body { height: 100%; margin: 0; }
 body {
-  display: grid; grid-template: minmax(0, 1fr) auto / minmax(0, 1fr) 296px;
+  display: grid; grid-template: auto minmax(0, 1fr) auto / minmax(0, 1fr) 320px;
   color: var(--ink); background: var(--paper);
   font: 14px/1.5 "Pretendard", "Malgun Gothic", "Apple SD Gothic Neo", "Noto Sans KR", sans-serif;
 }
 button, input { font: inherit; color: inherit; }
 :focus-visible { outline: 3px solid var(--pick); outline-offset: 2px; }
 
-.stage { display: flex; flex-direction: column; min-width: 0; }
-.view { display: flex; align-items: center; gap: 18px; padding: 12px 20px; }
+.stage { grid-row: 1 / 3; grid-column: 1; display: flex; flex-direction: column; min-width: 0; }
+.view { display: flex; align-items: center; flex-wrap: wrap; gap: 8px 18px; padding: 10px 20px; }
+.files { display: flex; align-items: center; gap: 8px; padding-right: 18px; border-right: 1px solid var(--line); }
+.files button { max-width: 190px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; padding: 5px 12px; border: 1px solid var(--line); border-radius: 6px; background: #fff; cursor: pointer; }
+.files button:hover { border-color: var(--ink); }
+.files button.wait { border: 2px dashed var(--pick); }
+.files button:disabled { color: var(--soft); cursor: default; }
 .view label { display: flex; align-items: center; gap: 6px; cursor: pointer; }
 .view .size { margin-left: auto; color: var(--soft); font-variant-numeric: tabular-nums; }
 .scroll { flex: 1; overflow: auto; display: flex; padding: 4px 20px 20px; }
-.scroll canvas { margin: auto; display: block; cursor: col-resize; touch-action: pan-y; }
+.scroll canvas { margin: auto; display: block; cursor: crosshair; touch-action: none; }
 .status { min-height: 45px; padding: 10px 20px; border-top: 1px solid var(--line); }
 .status.bad { color: var(--bad); font-weight: 600; }
 
-aside { grid-row: 1 / 3; grid-column: 2; overflow: auto; padding: 20px; background: var(--panel); border-left: 1px solid var(--line); }
-h1 { margin: 0 0 18px; font-size: 20px; line-height: 1.3; }
+aside { grid-row: 2 / 4; grid-column: 2; min-height: 0; background: var(--panel); border-left: 1px solid var(--line); }
+#params { overflow: auto; padding: 16px 18px 0; }
+#chat { display: flex; flex-direction: column; padding: 16px 18px; }
+.tabs { display: flex; grid-row: 1; grid-column: 2; border-left: 1px solid var(--line); background: var(--panel); }
+.tabs button { flex: 1; padding: 12px; border: 0; border-bottom: 3px solid var(--line); background: none; cursor: pointer; }
+.tabs button[aria-selected=true] { border-color: var(--ink); font-weight: 700; }
+body.on-params #chat, body.on-chat #params { display: none; }
+.actions { position: sticky; bottom: 0; margin: 18px -18px 0; padding: 12px 18px 14px; border-top: 1px solid var(--line); background: var(--panel); }
+.actions .main { margin-top: 0; }
+.actions .pair { display: flex; gap: 8px; }
+.changed { animation: changed 2.4s ease-out; }
+@keyframes changed { from { background: #f7cfe0; } to { background: transparent; } }
+
+#log { flex: 1; min-height: 120px; overflow: auto; display: flex; flex-direction: column; gap: 10px; padding: 2px 2px 12px; }
+#log p { margin: 0; white-space: pre-wrap; overflow-wrap: anywhere; }
+.me { align-self: flex-end; max-width: 88%; padding: 8px 12px; border-radius: 12px 12px 2px 12px; color: #fff; background: var(--ink); }
+.ai { align-self: flex-start; max-width: 94%; padding: 8px 12px; border: 1px solid var(--line); border-radius: 12px 12px 12px 2px; background: #fff; }
+.ai.bad { border-color: var(--bad); color: var(--bad); }
+.ai ul { margin: 6px 0 0; padding: 6px 0 0 16px; border-top: 1px solid var(--line); font-size: 13px; }
+.ai button, .hints button { font-size: 13px; cursor: pointer; border: 1px solid var(--line); border-radius: 6px; background: #fff; }
+.ai button { margin-top: 8px; padding: 3px 10px; }
+.hints { display: grid; gap: 6px; }
+.hints button { padding: 8px 12px; text-align: left; }
+.hints button:hover, .ai button:hover { border-color: var(--ink); }
+.scope { margin: 0 0 8px; padding-top: 8px; border-top: 1px solid var(--line); color: var(--soft); font-size: 13px; }
+.scope.on { color: var(--pick); font-weight: 600; }
+.scope button { padding: 1px 8px; border: 1px solid var(--line); border-radius: 6px; background: #fff; cursor: pointer; font-size: 12px; }
+.ai .result { margin-top: 6px; font-size: 13px; color: var(--soft); }
+#ask { display: flex; gap: 8px; align-items: flex-end; }
+#ask textarea { flex: 1; min-width: 0; height: 62px; resize: none; padding: 8px 10px; border: 1px solid var(--line); border-radius: 6px; background: #fff; font: inherit; color: inherit; }
+#ask .main { width: auto; margin: 0; padding: 10px 14px; }
+@media (prefers-reduced-motion: reduce) { .changed { animation: none; outline: 2px solid var(--pick); } }
 h2 { margin: 24px 0 2px; font-size: 15px; }
 .note { margin: 0 0 10px; color: var(--soft); font-size: 13px; }
 .row { display: grid; grid-template-columns: 22px 1fr auto; align-items: center; gap: 8px; padding: 7px 0; }
@@ -55,64 +90,85 @@ h2 { margin: 24px 0 2px; font-size: 15px; }
 .plain { width: 100%; margin-top: 8px; padding: 8px; border: 1px solid var(--line); border-radius: 6px; background: #fff; cursor: pointer; }
 .plain:disabled { color: var(--soft); cursor: default; }
 
-.history { grid-column: 1; display: flex; gap: 10px; padding: 10px 20px 14px; overflow-x: auto; border-top: 1px solid var(--line); background: var(--panel); min-height: 86px; }
-.history button { flex: none; padding: 3px; border: 2px solid transparent; border-radius: 4px; background: none; cursor: pointer; }
-.history button[aria-current=true] { border-color: var(--ink); }
+.history { grid-row: 3; grid-column: 1; display: flex; gap: 10px; padding: 10px 20px 14px; overflow-x: auto; border-top: 1px solid var(--line); background: var(--panel); min-height: 86px; }
+.item { position: relative; flex: none; }
+.item button:first-child { display: block; padding: 3px; border: 2px solid transparent; border-radius: 4px; background: none; cursor: pointer; }
+.item button[aria-current=true] { border-color: var(--ink); }
 .history canvas { display: block; }
+.item .remove { position: absolute; top: -5px; right: -5px; width: 22px; height: 22px; padding: 0; border: 1px solid var(--line); border-radius: 50%; background: #fff; line-height: 18px; cursor: pointer; }
+.item .remove:hover { color: #fff; background: var(--bad); border-color: var(--bad); }
+.history .all { flex: none; align-self: center; padding: 6px 12px; border: 1px solid var(--line); border-radius: 6px; background: #fff; cursor: pointer; }
+.history .all:hover { border-color: var(--bad); color: var(--bad); }
 h2.first { margin-top: 0; }
-.safe { grid-template-columns: minmax(0, 1fr) auto; margin-top: 8px; }
-.file { grid-template-columns: minmax(0, 1fr) auto; }
-.file small { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.file .plain { width: auto; margin: 0; padding: 5px 12px; }
-.gap { height: 22px; }
+.safe { grid-template-columns: minmax(0, 1fr) auto; }
 [hidden] { display: none !important; }
 @media (max-width: 760px) {
   html, body { height: auto; }
   body { display: block; }
   .scroll { min-height: 300px; }
   aside { border-left: 0; border-top: 1px solid var(--line); }
+  #chat { height: 520px; }
+  .files { border: 0; padding: 0; }
 }
 </style>
 </head>
-<body>
+<body class="on-params">
 <main class="stage">
   <div class="view">
+    <div class="files">
+      <button id="pickImage"></button>
+      <button id="pickLevel"></button>
+      <button id="useBasic" hidden>기본 샘플로</button>
+      <input type="file" id="imageFile" accept="image/png,image/jpeg,image/gif,image/webp,image/bmp" hidden>
+      <input type="file" id="levelFile" hidden>
+    </div>
     <label><input type="checkbox" id="showPath" checked> 이동 경로</label>
     <label><input type="checkbox" id="showGrid" checked> 격자</label>
     <label>확대 <input type="range" id="zoom" min="10" max="48" value="26" aria-label="확대"></label>
     <span class="size" id="size"></span>
   </div>
-  <div class="scroll"><canvas id="map" aria-label="생성된 맵. 가로로 끌면 구간을 선택합니다."></canvas></div>
+  <div class="scroll"><canvas id="map" aria-label="생성된 맵. 끌면 직사각형 구역을 선택합니다."></canvas></div>
   <div class="status" id="status" role="status"></div>
 </main>
 
-<aside>
-  <h1>맵 편집기</h1>
-  <h2 class="first">학습할 맵</h2>
-  <p class="note" id="sampleText"></p>
-  <div class="row file"><div>맵 이미지<small id="imageName"></small></div><button class="plain" id="pickImage">파일 선택</button></div>
-  <div class="row file"><div>lvl 파일<small id="levelName"></small></div><button class="plain" id="pickLevel">파일 선택</button></div>
-  <button class="plain" id="useBasic" hidden>기본 샘플로 돌아가기</button>
-  <input type="file" id="imageFile" accept="image/png,image/jpeg,image/gif,image/webp,image/bmp" hidden>
-  <input type="file" id="levelFile" hidden>
-  <div class="gap"></div>
+<div class="tabs" role="tablist">
+  <button role="tab" id="tabParams" aria-selected="true">파라미터</button>
+  <button role="tab" id="tabChat" aria-selected="false">AI 챗</button>
+</div>
+
+<aside id="params" role="tabpanel" aria-labelledby="tabParams">
   <div class="field"><label for="cols">맵 길이</label><span id="colsText"></span>
     <input type="range" id="cols" min="16" max="64" value="32"></div>
   <div class="field"><label for="seed">난수 번호</label><input type="number" id="seed" min="1" value="1"></div>
-  <p class="note">번호와 조건이 같으면 보통 같은 맵이 나옵니다.</p>
+  <p class="note">번호와 조건이 같으면 보통 같은 맵이 나옵니다. 조건을 안 바꾸고 다시 만들면 번호가 1씩 올라가 다른 맵이 나옵니다.</p>
 
   <h2>타일 수</h2>
   <p class="note" id="scope"></p>
   <div id="controls"></div>
 
+  <h2>플랫폼</h2>
+  <p class="note">공중에 떠 있는, 가로로 이어진 블록입니다. 땅에 얹힌 계단과 파이프는 세지 않습니다.</p>
+  <div id="rules"></div>
+
+  <h2>배치</h2>
   <label class="check"><input type="checkbox" id="keepHeight" checked><span>샘플 높이 지키기<small>블록을 학습한 맵과 같은 높이에만 놓습니다.</small></span></label>
   <div class="row safe"><div>시작 안전 구역<small id="safeText"></small></div>
     <div class="step"><button id="safeLess" aria-label="시작 안전 구역 줄이기">−</button><output id="safe"></output><button id="safeMore" aria-label="시작 안전 구역 늘리기">+</button></div></div>
 
-  <button class="main" id="make">맵 만들기</button>
-  <button class="plain" id="next">다른 맵 보기</button>
-  <button class="plain" id="clear" hidden>구간 선택 해제</button>
-  <button class="plain" id="save">JSON으로 저장</button>
+  <div class="actions">
+    <button class="main" id="make">맵 만들기</button>
+    <div class="pair"><button class="plain" id="saveImage">이미지 저장</button><button class="plain" id="save">lvl 저장</button></div>
+    <button class="plain" id="clear" hidden>구역 선택 해제</button>
+  </div>
+</aside>
+
+<aside id="chat" role="tabpanel" aria-labelledby="tabChat">
+  <div id="log" role="log" aria-label="대화"></div>
+  <p class="scope"><span id="chatScope"></span> <button type="button" id="chatClear" hidden>해제</button></p>
+  <form id="ask">
+    <textarea id="message" aria-label="AI에게 할 말" placeholder="예: 중간에 구멍을 늘려줘"></textarea>
+    <button class="main" id="send">보내기</button>
+  </form>
 </aside>
 
 <nav class="history" id="history" aria-label="만든 맵 목록"></nav>
@@ -124,18 +180,32 @@ const CONTROLS = [
   { id: 'gap',   tile: 'gap', name: '구멍', unit: '칸', max: 24, count: s => num(s.slice(-1), '-') },
   { id: 'brick', tile: 'S', name: '벽돌', unit: '개', max: 40, count: s => num(s, 'S') },
   { id: 'pipe',  tile: '<', name: '파이프', unit: '개', max: 6, count: s => num(s, '<') },
+  { id: 'block', tile: 'X', name: '쌓인 땅', unit: '칸', max: 40, count: s => s.slice(0, -1).reduce((sum, row, r) => sum + num([r === s.length - 2 ? row.slice(0, -4) : row], 'X'), 0) },     // 바닥 줄과 끝 깃발 받침은 뺀다
   { id: 'enemy', tile: 'E', name: '적', unit: '마리', max: 20, count: s => num(s, 'E') },
 ];
 const num = (rows, text) => rows.join('').split(text).length - 1;
 
 const want = {};          // 타일별 목표 수. 없으면 자동
+// 플랫폼 제약. 값이 0이면 끔. from은 켰을 때 처음 값
+const RULES = [
+  { id: 'min', name: '최소 크기', help: '되도록 이보다 짧지 않게', from: 2, max: 8 },
+  { id: 'max', name: '최대 크기', help: '이보다 길지 않게', from: 2, max: 16 },
+  { id: 'gap', name: '최소 간격', help: '플랫폼 사이를 되도록 이만큼 띄움', from: 2, max: 8 },
+  { id: 'far', name: '최대 간격', help: '플랫폼 사이가 되도록 이보다 넓지 않게', from: 2, max: 12 },
+  { id: 'step', name: '높이 차 제한', help: '공중에서 한 번에 오르내리는 높이', from: 1, max: 3 },
+];
+const rule = { min: 0, max: 0, gap: 0, far: 0, step: 0 };
+const PAIRS = [['min', 'max'], ['gap', 'far']];     // 최소가 최대를 넘지 않아야 하는 짝
 let safeStart = 5;        // 시작에서 이 칸 수 안에는 구멍과 적이 없다. 0이면 끔
 const maps = [];          // 만든 맵들
 let now = -1;             // 보고 있는 맵 번호
-let pick = null;          // 선택한 열 구간 [시작, 끝)
+let pick = null;          // 선택한 직사각형 [행 시작, 열 시작, 행 끝, 열 끝). 끝은 포함하지 않는다
 let drag = null;
 let making = false;
-let sample = null;        // 이미지와 lvl을 겹친 샘플 {size, grid, texts, tileset, pictures, imageName, levelName}. 없으면 기본 샘플
+let thinking = false;     // AI가 답하는 중
+let lastError = null;     // 마지막으로 맵을 못 만든 이유
+let sample = null;        // 이미지와 lvl을 겹친 샘플 {size, grid, texts, tileset, pictures, imageFile, levelFile}. 아직 안 골랐으면 null
+let basic = null;         // samples 폴더에 있는 처음 샘플
 let chosen = {};          // 아직 짝이 안 맞은 파일 {image, level}
 
 // ---- 그리기
@@ -201,26 +271,57 @@ function draw() {
     g.stroke();
   }
   if (m && $('showPath').checked) drawPath(g, m.path, s);
+  if (!m) {
+    g.fillStyle = '#5d6a86'; g.font = '15px "Pretendard", "Malgun Gothic", sans-serif'; g.textAlign = 'center';
+    g.fillText(making ? '첫 맵을 만드는 중입니다.' : '아직 만든 맵이 없습니다.', cols * s / 2, ROWS * s / 2);
+  }
   g.fillStyle = '#5d6a86'; g.font = '11px sans-serif'; g.textAlign = 'center';
   for (let c = 0; c < cols; c += s < 16 ? 10 : 5) g.fillText(c + 1, (c + .5) * s, ROWS * s + 16);
   const p = drag ? range(drag) : pick;
   if (p) {
-    g.fillStyle = 'rgba(194,40,107,.13)'; g.fillRect(p[0] * s, 0, (p[1] - p[0]) * s, ROWS * s);
-    g.strokeStyle = '#c2286b'; g.lineWidth = 3; g.strokeRect(p[0] * s + 1.5, 1.5, (p[1] - p[0]) * s - 2, ROWS * s - 2);
+    const box = [p[1] * s, p[0] * s, (p[3] - p[1]) * s, (p[2] - p[0]) * s];
+    g.fillStyle = 'rgba(194,40,107,.13)'; g.fillRect(...box);
+    g.strokeStyle = '#c2286b'; g.lineWidth = 3; g.strokeRect(box[0] + 1.5, box[1] + 1.5, box[2] - 2, box[3] - 2);
   }
 }
 
 function drawPath(g, path, s) {
+  // 경로를 짧은 점들로 바꾼다. 위로 가는 이동은 점프라서 곡선이다
   const at = ([r, c]) => [(c + .5) * s, (r + .5) * s];
-  g.lineJoin = g.lineCap = 'round';
-  g.beginPath(); g.moveTo(...at(path[0]));
+  const dots = [at(path[0])];
   for (let i = 1; i < path.length; i++) {
-    const [x0] = at(path[i - 1]), [x, y] = at(path[i]);
-    if (path[i][0] < path[i - 1][0]) g.quadraticCurveTo(x0, y, x, y); else g.lineTo(x, y);
+    const [x0, y0] = at(path[i - 1]), [x, y] = at(path[i]), isJump = path[i][0] < path[i - 1][0];
+    for (let k = 1; k <= 12; k++) {
+      const t = k / 12, u = 1 - t;
+      dots.push(isJump ? [u * u * x0 + 2 * u * t * x0 + t * t * x, u * u * y0 + 2 * u * t * y + t * t * y] : [u * x0 + t * x, u * y0 + t * y]);
+    }
   }
-  const w = Math.max(2, s * .12);
-  g.strokeStyle = 'rgba(255,255,255,.85)'; g.lineWidth = w + 3; g.stroke();     // 그림 배경에서도 보이게
-  g.strokeStyle = '#1f7d6a'; g.lineWidth = w; g.stroke();
+  // 일정한 간격마다 진행 방향 화살표를 놓는다
+  const size = Math.max(5, s * .34), gap = Math.max(34, s * 2.4), arrows = [];
+  const total = dots.reduce((sum, [x, y], i) => i ? sum + Math.hypot(x - dots[i - 1][0], y - dots[i - 1][1]) : 0, 0);
+  const count = Math.max(1, Math.round(total / gap)), step = total / count;
+  for (let i = 1, walked = 0, next = step / 2; i < dots.length; i++) {
+    const [x0, y0] = dots[i - 1], [x, y] = dots[i], length = Math.hypot(x - x0, y - y0);
+    for (; length && walked + length >= next; next += step) {
+      const t = (next - walked) / length;
+      arrows.push([x0 + (x - x0) * t, y0 + (y - y0) * t, Math.atan2(y - y0, x - x0)]);
+    }
+    walked += length;
+  }
+  const paint = (color, extra) => {
+    g.strokeStyle = g.fillStyle = color; g.lineJoin = g.lineCap = 'round';
+    g.lineWidth = Math.max(2.5, s * .13) + extra;
+    g.beginPath(); dots.forEach(([x, y], i) => i ? g.lineTo(x, y) : g.moveTo(x, y)); g.stroke();
+    g.lineWidth = Math.max(.1, extra);
+    for (const [x, y, angle] of arrows) {
+      g.save(); g.translate(x, y); g.rotate(angle);
+      g.beginPath(); g.moveTo(size, 0); g.lineTo(-size * .8, -size * .85); g.lineTo(-size * .8, size * .85); g.closePath();
+      g.fill(); if (extra) g.stroke();
+      g.restore();
+    }
+  };
+  paint('#fff', 4);          // 흰 테두리를 먼저 깔아 어떤 배경에서도 보이게 한다
+  paint('#e01b1b', 0);
 }
 
 // ---- 오른쪽 조절판
@@ -241,106 +342,204 @@ for (const c of CONTROLS) {
   $('controls').append(row);
 }
 
-const part = tiles => pick ? tiles.map(row => row.slice(...pick)) : tiles;
+for (const r of RULES) {
+  const row = document.createElement('div');
+  row.className = 'row safe';
+  row.innerHTML = `<div>${r.name}<small>${r.help}</small></div>
+    <div class="step"><button aria-label="${r.name} 줄이기">−</button><output></output><button aria-label="${r.name} 늘리기">+</button></div>`;
+  const [less, more] = row.querySelectorAll('button');
+  const set = value => {
+    rule[r.id] = value;
+    // 최소가 최대를 넘지 않게 다른 쪽을 맞춘다
+    for (const [low, high] of PAIRS) if (rule[high] && rule[low] > rule[high]) rule[r.id === low ? high : low] = value;
+    panel();
+  };
+  less.onclick = () => set(rule[r.id] <= r.from ? 0 : rule[r.id] - 1);
+  more.onclick = () => set(rule[r.id] ? Math.min(r.max, rule[r.id] + 1) : r.from);
+  r.out = row.querySelector('output');
+  $('rules').append(row);
+}
+
+const has = text => !!sample && sample.texts.some(row => row.includes(text) || (text === 'Q' && row.includes('?')));     // 학습한 맵에 있는 타일인지
+const part = tiles => pick ? tiles.map((row, r) => [...row].map((text, c) => r >= pick[0] && r < pick[2] && c >= pick[1] && c < pick[3] ? text : ' ').join('')) : tiles;     // 고른 구역 밖은 비운다. 위치는 그대로다
+const onGround = () => !pick || !maps[now] || pick[2] === maps[now].height;     // 구역이 맨 아래 줄을 포함해야 구멍을 정할 수 있다
+function pickName() {     // 위아래 전체면 열만 말한다
+  const cols = `${pick[1] + 1}~${pick[3]}열`;
+  return pick[0] === 0 && onGround() ? cols : `${cols} ${pick[0] + 1}~${pick[2]}행`;
+}
 
 function panel() {
   const m = maps[now];
-  const has = text => sample ? sample.texts.some(row => row.includes(text) || (text === 'Q' && row.includes('?'))) : text !== 'E';
   for (const c of CONTROLS) {
-    c.row.hidden = c.id !== 'gap' && !has(c.tile);
+    c.row.hidden = c.id === 'gap' ? !onGround() : !has(c.tile);
     if (c.row.hidden) delete want[c.id];
     const out = c.row.querySelector('output'), v = want[c.id];
-    out.textContent = v === undefined ? '자동' : v ? `${v}~${v + 2}` : '없음';
+    out.textContent = v === undefined ? '자동' : v || '없음';
     out.className = v === undefined ? 'auto' : '';
     c.row.querySelector('small').textContent = m ? `지금 ${c.count(part(m.tiles))}${c.unit}` : '';
   }
-  $('sampleText').textContent = sample ? `${sample.texts[0].length}열 ${sample.texts.length}행 맵을 학습했습니다.` : '지금은 기본 샘플을 씁니다. 같은 맵의 이미지와 lvl을 고르면 그 맵을 학습합니다.';
-  for (const kind of ['image', 'level']) $(kind + 'Name').textContent = chosen[kind]?.name ?? (chosen.image || chosen.level ? '아직 안 고름' : sample ? sample[kind + 'File'] : '기본 샘플');
-  $('useBasic').hidden = !sample;
+  for (const [kind, label] of [['image', '이미지'], ['level', 'lvl']]) {
+    const button = $(kind === 'image' ? 'pickImage' : 'pickLevel');
+    const half = !chosen[kind] && (chosen.image || chosen.level);
+    const name = chosen[kind]?.name ?? (half ? '골라 주세요' : sample ? sample[kind + 'File'] : '골라 주세요');
+    button.textContent = `${label}: ${name}`;
+    button.title = `${name} (같은 맵의 이미지와 lvl을 함께 골라야 합니다)`;
+    button.className = half ? 'wait' : '';
+  }
+  $('useBasic').hidden = !basic || sample === basic;
   for (const id of ['pickImage', 'pickLevel', 'useBasic']) $(id).disabled = making;
-  const name = pick && `${pick[0] + 1}~${pick[1]}열`;
-  $('scope').textContent = pick ? `선택한 ${name}에만 적용합니다.` : '맵 전체에 적용합니다. 맵을 가로로 끌면 구간을 고를 수 있습니다.';
+  const name = pick && pickName();
+  $('scope').textContent = pick ? `선택한 ${name}에만 적용합니다.` : '맵 전체에 적용합니다. 맵 위를 끌면 고칠 구역을 고를 수 있습니다.';
+  $('chatScope').textContent = pick ? `선택한 ${name}에 적용합니다.` : '맵 전체에 적용합니다. 맵 위를 끌면 고칠 구역을 고를 수 있습니다.';
+  $('chatScope').parentNode.className = pick ? 'scope on' : 'scope';
+  $('chatClear').hidden = !pick;
   $('make').textContent = pick ? `${name}만 다시 만들기` : '맵 만들기';
   $('make').className = pick ? 'main part' : 'main';
   $('clear').hidden = !pick;
   $('colsText').textContent = $('cols').value + '열';
   $('cols').disabled = !!pick;
+  for (const r of RULES) { r.out.textContent = rule[r.id] ? `${rule[r.id]}칸` : '끔'; r.out.className = rule[r.id] ? '' : 'auto'; }
   $('safe').textContent = safeStart ? `${safeStart}칸` : '끔';
   $('safe').className = safeStart ? '' : 'auto';
   $('safeText').textContent = safeStart ? `시작에서 ${safeStart}칸 안에는 구멍과 적이 없습니다.` : '시작하자마자 구멍이나 적이 나올 수 있습니다.';
-  $('make').disabled = $('next').disabled = making;
-  $('save').disabled = !m;
+  $('make').disabled = making;
+  $('send').disabled = making || thinking;
+  $('save').disabled = $('saveImage').disabled = !m;
   $('size').textContent = m ? `${m.width}열 ${m.height}행` : '';
   draw();
 }
 
 function say(text, bad) { $('status').textContent = text; $('status').className = bad ? 'status bad' : 'status'; }
 
+// 타일 수와 플랫폼 조건은 적용하는 범위에 딸린 값이다. 구역을 고르면 자동에서 시작하고, 해제하면 맵 전체의 값으로 돌아온다
+let whole = null;
+function setPick(next) {
+  if (JSON.stringify(next) === JSON.stringify(pick)) return;
+  if (!pick) whole = { want: { ...want }, rule: { ...rule } };
+  pick = next;
+  for (const key in want) delete want[key];
+  const back = next ? { want: {}, rule: { min: 0, max: 0, gap: 0, far: 0 } } : whole;
+  Object.assign(want, back.want);
+  Object.assign(rule, back.rule);
+}
+
 // ---- 맵 만들기
 
-async function make() {
-  if (making) return;
+async function make(keep) {     // keep이 true면 지금 맵을 되도록 유지하며 고친다
+  if (making) return false;
+  if (!sample) { say('왼쪽 위에서 같은 맵의 이미지와 lvl을 골라 주세요.', true); return false; }
   making = true;
   const began = Date.now(), sec = () => ((Date.now() - began) / 1000).toFixed(1);
   const clock = setInterval(() => say(`맵을 만드는 중입니다. ${sec()}초`), 100);
   panel();
-  const req = { cols: +$('cols').value, seed: Math.max(1, Math.floor(+$('seed').value) || 1), counts: want, keepHeight: $('keepHeight').checked, safeStart };
+  const req = { cols: +$('cols').value, seed: Math.max(1, Math.floor(+$('seed').value) || 1), counts: want, keepHeight: $('keepHeight').checked, safeStart, platform: rule };
   const used = sample;
-  if (used) req.sample = { grid: used.grid, texts: used.texts };
-  if (pick) Object.assign(req, { cols: maps[now].width, tiles: maps[now].tiles, images: maps[now].images, section: pick });
+  req.sample = { grid: used.grid, texts: used.texts };
+  if (pick) Object.assign(req, { cols: maps[now].width, tiles: maps[now].tiles, images: maps[now].images, area: pick });
+  if (keep === true && maps[now] && maps[now].sample === used) Object.assign(req, { tiles: maps[now].tiles, images: maps[now].images, keep: true });
   let text, bad = false;
   try {
     const res = await fetch('/api/generate', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(req) });
     const data = await res.json();
     if (!res.ok) throw new Error(data.error);
-    maps.push({ ...data, sample: used });
+    maps.push({ ...data, sample: used, number: ++madeCount });
     show(maps.length - 1, true);
-    text = `${sec()}초 만에 만들었습니다.`;
+    madeWith = conditions();
+    const [sizes, gaps] = data.platformProblems;
+    text = `${sec()}초 만에 만들었습니다.` + (sizes ? ` 플랫폼 크기가 안 맞는 곳이 ${sizes}곳 있습니다.` : '') + (gaps ? ` 플랫폼 간격이 안 맞는 곳이 ${gaps}곳 있습니다.` : '')
+      + (data.outside ? ` 경계가 이어지게 구역 밖 ${data.outside}칸도 바꿨습니다.` : '')
+      + (data.freeHeights ? ' 고른 구역이 샘플의 블록 높이와 달라서, 요청한 타일은 높이를 맞추지 않았습니다.' : '');
   } catch (err) {
     bad = true;
     text = err instanceof TypeError ? '서버에 연결할 수 없습니다. app.py가 실행 중인지 확인해 주세요.' : err.message;
   }
+  lastError = bad ? text : null;
   clearInterval(clock);
   making = false;
   say(text, bad);
   panel();
+  return !bad;
 }
 
 function show(index, keepPick) {
+  const oldWidth = maps[now]?.width;
   now = index;
-  if (!keepPick) pick = null;
+  if (maps[now].width !== oldWidth) {     // 맵 전체가 보이게 확대 비율을 맞춘다
+    const room = document.querySelector('.scroll').clientWidth - 42;
+    $('zoom').value = Math.min(40, Math.floor(room / maps[now].width));
+  }
+  if (!keepPick) setPick(null);
   sample = maps[now].sample;
   $('cols').value = maps[now].width;
-  $('history').replaceChildren(...maps.map((m, i) => {
-    const b = document.createElement('button'), c = document.createElement('canvas'), s = 56 / m.height;
-    b.setAttribute('aria-label', `${i + 1}번째 맵 보기`);
-    b.setAttribute('aria-current', i === now);
-    const g = fit(c, m.width * s, m.height * s);
-    g.fillStyle = '#fff'; g.fillRect(0, 0, m.width * s, m.height * s);
-    drawTiles(g, m, s);
-    b.append(c);
-    b.onclick = () => { if (!making) show(i); };
-    return b;
-  }));
-  $('history').children[now].scrollIntoView({ block: 'nearest', inline: 'nearest' });
+  drawHistory();
   panel();
 }
 
-$('make').onclick = make;
-$('next').onclick = () => { $('seed').value = (Math.floor(+$('seed').value) || 1) + 1; make(); };
+function drawHistory() {
+  $('history').replaceChildren(...maps.map((m, i) => {
+    const item = document.createElement('div'), view = document.createElement('button'), remove = document.createElement('button');
+    const c = document.createElement('canvas'), s = 56 / m.height;
+    item.className = 'item';
+    view.setAttribute('aria-label', `${m.number}번 맵 보기`);
+    view.setAttribute('aria-current', i === now);
+    const g = fit(c, m.width * s, m.height * s);
+    g.fillStyle = '#fff'; g.fillRect(0, 0, m.width * s, m.height * s);
+    drawTiles(g, m, s);
+    view.append(c);
+    view.onclick = () => { if (!making) show(i); };
+    remove.className = 'remove';
+    remove.textContent = '×';
+    remove.title = `${m.number}번 맵 삭제`;
+    remove.setAttribute('aria-label', remove.title);
+    remove.onclick = () => { if (!making && !thinking) removeMaps([m]); };
+    item.append(view, remove);
+    return item;
+  }));
+  $('history').children[now]?.scrollIntoView({ block: 'nearest', inline: 'nearest' });
+  if (maps.length > 1) {
+    const all = document.createElement('button');
+    all.className = 'all'; all.textContent = '모두 삭제';
+    all.onclick = () => { if (!making && !thinking && confirm(`만든 맵 ${maps.length}개를 모두 삭제할까요? 되돌릴 수 없습니다.`)) removeMaps([...maps]); };
+    $('history').append(all);
+  }
+}
+
+function removeMaps(gone) {     // 보고 있던 맵을 지우면 그 자리의 다음(없으면 앞) 맵을 보여 준다
+  const seen = maps[now], text = gone.length === 1 ? `${gone[0].number}번 맵을 삭제했습니다.` : `맵 ${gone.length}개를 모두 삭제했습니다.`;
+  for (const m of gone) maps.splice(maps.indexOf(m), 1);
+  if (maps.includes(seen)) { now = maps.indexOf(seen); drawHistory(); panel(); }
+  else if (maps.length) show(Math.min(now, maps.length - 1));
+  else { now = -1; setPick(null); drawHistory(); panel(); }
+  say(text);
+}
+
+// 조건과 난수 번호가 방금 만든 맵과 같으면, 번호를 올려 다른 맵을 만든다
+const conditions = () => JSON.stringify([params(), +$('seed').value, sample?.imageFile, sample?.levelFile]);
+let madeWith = null;
+let madeCount = 0;        // 맵 번호. 앞의 맵을 지워도 바뀌지 않는다
+$('make').onclick = () => {
+  if (conditions() === madeWith) $('seed').value = (Math.floor(+$('seed').value) || 1) + 1;
+  make();
+};
 $('safeLess').onclick = () => { safeStart = Math.max(0, safeStart - 1); panel(); };
 $('safeMore').onclick = () => { safeStart = Math.min(16, safeStart + 1); panel(); };
-$('clear').onclick = () => { pick = null; panel(); };
-$('save').onclick = () => {
+$('clear').onclick = $('chatClear').onclick = () => { setPick(null); panel(); };
+function download(blob, name) {
   const a = document.createElement('a');
-  a.href = URL.createObjectURL(new Blob([JSON.stringify(saved(maps[now]))], { type: 'application/json' }));
-  a.download = `map-${now + 1}.json`;
+  a.href = URL.createObjectURL(blob);
+  a.download = name;
   a.click();
   setTimeout(() => URL.revokeObjectURL(a.href), 1000);
-  say(`${a.download} 파일로 저장했습니다.`);
+  say(`${name} 파일로 저장했습니다.`);
+}
+$('save').onclick = () => download(new Blob([maps[now].tiles.join('\n') + '\n'], { type: 'text/plain' }), `map-${maps[now].number}.lvl`);
+// 학습한 이미지와 같은 크기로, 격자와 경로 없이 저장한다. 같은 번호의 lvl과 짝이라 다시 불러올 수 있다
+$('saveImage').onclick = () => {
+  const m = maps[now], size = m.sample.size, name = `map-${m.number}.png`, canvas = document.createElement('canvas');
+  canvas.width = m.width * size; canvas.height = m.height * size;
+  drawTiles(canvas.getContext('2d'), m, size);
+  canvas.toBlob(blob => download(blob, name), 'image/png');
 };
-// 이미지 샘플이면 타일 그림도 함께 저장해서 파일 하나로 맵을 다시 그릴 수 있게 한다
-function saved({ sample: s, ...m }) { return s ? { ...m, tileSize: s.size, tileset: s.tileset } : m; }
 
 // ---- 이미지와 lvl 불러오기
 
@@ -372,7 +571,7 @@ async function pickFile(kind, input) {
   }
 }
 function useSample(next) {
-  sample = next; pick = null; chosen = {};
+  sample = next; setPick(null); chosen = {};
   for (const key in want) delete want[key];
   make();
 }
@@ -380,37 +579,215 @@ $('pickImage').onclick = () => $('imageFile').click();
 $('pickLevel').onclick = () => $('levelFile').click();
 $('imageFile').onchange = () => pickFile('image', $('imageFile'));
 $('levelFile').onchange = () => pickFile('level', $('levelFile'));
-$('useBasic').onclick = () => useSample(null);
+$('useBasic').onclick = () => useSample(basic);
 $('cols').oninput = panel;
 for (const id of ['showPath', 'showGrid', 'zoom']) $(id).oninput = draw;
 
-// ---- 구간 선택
+// ---- 구역 선택
 
-const range = ([a, b]) => [Math.min(a, b), Math.max(a, b) + 1];
-const colAt = e => {
-  const x = e.clientX - $('map').getBoundingClientRect().left;
-  return Math.max(0, Math.min(maps[now].width - 1, Math.floor(x / +$('zoom').value)));
+const range = ([a, b]) => [Math.min(a[0], b[0]), Math.min(a[1], b[1]), Math.max(a[0], b[0]) + 1, Math.max(a[1], b[1]) + 1];
+const cellAt = e => {     // 마우스가 가리키는 [행, 열]. 맵 밖이면 가장 가까운 칸
+  const box = $('map').getBoundingClientRect(), s = +$('zoom').value;
+  const clamp = (value, size) => Math.max(0, Math.min(size - 1, Math.floor(value / s)));
+  return [clamp(e.clientY - box.top, maps[now].height), clamp(e.clientX - box.left, maps[now].width)];
 };
 $('map').onpointerdown = e => {
-  if (now < 0 || making) return;
+  if (now < 0 || making || thinking) return;
   $('map').setPointerCapture(e.pointerId);
-  drag = [colAt(e), colAt(e)];
+  drag = [cellAt(e), cellAt(e)];
   draw();
 };
-$('map').onpointermove = e => { if (drag) { drag[1] = colAt(e); draw(); } };
+$('map').onpointermove = e => { if (drag) { drag[1] = cellAt(e); draw(); } };
 $('map').onpointerup = () => {
   if (!drag) return;
   const p = range(drag);
   drag = null;
-  pick = p[1] - p[0] > 1 ? p : null;     // 그냥 누르면 선택 해제
+  setPick((p[2] - p[0]) * (p[3] - p[1]) > 1 ? p : null);     // 그냥 누르면 선택 해제
   panel();
 };
 $('map').onpointercancel = () => { drag = null; draw(); };
-window.onkeydown = e => { if (e.key === 'Escape') { pick = null; panel(); } };
+window.onkeydown = e => { if (e.key === 'Escape' && !making && !thinking) { setPick(null); panel(); } };
 window.onresize = draw;
 
-panel();
-make();
+// ---- AI 챗: 말을 파라미터로 바꾼다
+
+const HINTS = ['쉬운 맵 만들어줘', '지금보다 더 어렵게 해줘', '구덩이가 큰 맵으로 해줘', '아이템 5개, 적 3마리로 해줘'];
+const talk = [];          // 주고받은 말 {role, text}
+const NAMES = { cols: '맵 길이', platformMin: '플랫폼 최소 크기', platformMax: '플랫폼 최대 크기', platformGap: '플랫폼 최소 간격', platformGapMax: '플랫폼 최대 간격', maxStep: '높이 차 제한', safeStart: '시작 안전 구역', keepHeight: '샘플 높이 지키기', section: '적용 구역' };
+for (const c of CONTROLS) NAMES[c.id] = c.name;
+const RULE_OF = { platformMin: 'min', platformMax: 'max', platformGap: 'gap', platformGapMax: 'far', maxStep: 'step' };
+
+function params() {        // AI가 쓰는 이름으로 모은 현재 값
+  const now = { cols: +$('cols').value, safeStart, keepHeight: $('keepHeight').checked, section: pick && [pick[1] + 1, pick[3], ...(pick[0] === 0 && onGround() ? [] : [pick[0] + 1, pick[2]])] };
+  for (const c of CONTROLS) now[c.id] = want[c.id] ?? null;
+  for (const [name, id] of Object.entries(RULE_OF)) now[name] = rule[id];
+  return now;
+}
+
+function setParams(next) {
+  const width = maps[now] ? maps[now].width : +$('cols').value;
+  if ('section' in next && maps[now]) {     // 고칠 맵이 있어야 구역을 정할 수 있다
+    const height = maps[now] ? maps[now].height : 14, [c0, c1, r0 = 1, r1 = height] = next.section || [];
+    const box = next.section && [r0 - 1, c0 - 1, Math.min(r1, height), Math.min(c1, width)];
+    setPick(box && box[0] < box[2] && box[1] < box[3] ? box : null);
+  }
+  if ('cols' in next) $('cols').value = pick ? width : next.cols;
+  for (const c of CONTROLS) if (c.id in next) { if (next[c.id] === null) delete want[c.id]; else want[c.id] = next[c.id]; }
+  for (const [name, id] of Object.entries(RULE_OF)) if (name in next) rule[id] = next[name];
+  for (const [low, high] of PAIRS) if (rule[high] && rule[low] > rule[high]) {     // AI가 최소만 올렸으면 최대를 맞춘다
+    const lowOnly = Object.entries(RULE_OF).some(([name, id]) => id === low && name in next) && !Object.entries(RULE_OF).some(([name, id]) => id === high && name in next);
+    if (lowOnly) rule[high] = rule[low]; else rule[low] = rule[high];
+  }
+  if ('safeStart' in next) safeStart = next.safeStart;
+  if ('keepHeight' in next) $('keepHeight').checked = next.keepHeight;
+  panel();
+}
+
+function show1(name, value) {     // 값을 사람이 읽는 말로
+  if (name === 'section') return value ? `${value[0]}~${value[1]}열${value.length > 2 ? ` ${value[2]}~${value[3]}행` : ''}` : '맵 전체';
+  if (name === 'keepHeight') return value ? '켬' : '끔';
+  if (name === 'cols') return `${value}열`;
+  const tile = CONTROLS.find(c => c.id === name);
+  if (tile) return value === null ? '자동' : value ? `${value}${tile.unit}` : '없음';
+  return value ? `${value}칸` : '끔';
+}
+
+function bubble(kind, text) {
+  const box = document.createElement('div'), p = document.createElement('p');
+  box.className = kind; p.textContent = text; box.append(p);
+  $('log').querySelector('.hints')?.remove();
+  $('log').append(box);
+  $('log').scrollTop = $('log').scrollHeight;
+  return box;
+}
+
+function flash(names) {     // 바뀐 칸을 잠깐 칠해서 보여 준다
+  const rows = { cols: $('cols').closest('.field'), safeStart: $('safe').closest('.row'), keepHeight: $('keepHeight').closest('.check') };
+  for (const c of CONTROLS) rows[c.id] = c.row;
+  for (const r of RULES) rows[Object.keys(RULE_OF).find(name => RULE_OF[name] === r.id)] = r.out.closest('.row');
+  for (const name of names) {
+    const row = rows[name];
+    if (!row) continue;
+    row.classList.remove('changed'); void row.offsetWidth; row.classList.add('changed');
+  }
+}
+
+async function ask(message, retry) {
+  if (thinking || making) return;
+  if (!sample) return void bubble('ai bad', '먼저 왼쪽 위에서 같은 맵의 이미지와 lvl을 골라 주세요.');
+  thinking = true;
+  if (!retry) bubble('me', message);
+  const wait = bubble('ai', '생각하는 중입니다.');
+  panel();
+  const m = maps[now];
+  const state = {
+    파라미터: params(), 마지막_실패: lastError,
+    쓸_수_있는_타일: CONTROLS.filter(c => c.id === 'gap' || has(c.tile)).map(c => c.name),
+    적이_공중에도_나옴: sample.texts.some((row, r) => [...row].some((text, c) => text === 'E' && '-o'.includes(sample.texts[r + 1]?.[c] ?? 'X'))),
+    지금_타일_수: m && Object.fromEntries(CONTROLS.map(c => [c.name, c.count(part(m.tiles))])),
+    지금_맵: m && { 가로: m.width, 세로: m.height, 기호: '- 빈칸, X 땅, S 벽돌, Q 아이템, <>[] 파이프, E 적, { 시작, } 끝', 타일: m.tiles },
+  };
+  let answer;
+  try {
+    const res = await fetch('/api/chat', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ message, state, history: talk }) });
+    answer = await res.json();
+    if (!res.ok) throw new Error(answer.error);
+  } catch (err) {
+    thinking = false;
+    wait.className = 'ai bad';
+    wait.firstChild.textContent = err instanceof TypeError ? '서버에 연결할 수 없습니다. app.py가 실행 중인지 확인해 주세요.' : err.message;
+    return panel();
+  }
+  talk.push({ role: 'user', text: message }, { role: 'ai', text: `${answer.reply} (바꾼 값: ${JSON.stringify(answer.set)})` });
+  thinking = false;
+  wait.firstChild.textContent = answer.reply || '파라미터를 바꿨습니다.';
+
+  const before = params(), beforeMap = maps[now];
+  setParams(answer.set);
+  const after = params();
+  const changed = Object.keys(NAMES).filter(name => JSON.stringify(before[name]) !== JSON.stringify(after[name]));
+  if (changed.length) {
+    const list = document.createElement('ul'), undo = document.createElement('button');
+    list.append(...changed.map(name => { const li = document.createElement('li'); li.textContent = `${NAMES[name]}: ${show1(name, before[name])} → ${show1(name, after[name])}`; return li; }));
+    undo.textContent = '되돌리기';
+    undo.onclick = () => {
+      if (making || thinking) return;
+      if (maps.includes(beforeMap)) show(maps.indexOf(beforeMap));     // 그사이 지웠으면 값만 되돌린다
+      setParams(before); flash(changed); undo.remove();
+      talk.push({ role: 'user', text: '방금 바꾼 값을 되돌렸다.' });
+    };
+    wait.append(list, undo);
+    flash(changed);
+    $('tabParams').classList.remove('changed'); void $('tabParams').offsetWidth; $('tabParams').classList.add('changed');
+  }
+  $('log').scrollTop = $('log').scrollHeight;
+  if (!answer.make) return panel();
+  if (!changed.length) $('seed').value = (Math.floor(+$('seed').value) || 1) + 1;     // 같은 조건이면 다른 맵
+  const old = beforeMap;
+  const keep = answer.keep && changed.length > 0;
+  if (await make(keep)) {     // 무엇이 얼마나 바뀌었는지 실제 맵에서 세어 보여 준다
+    const line = document.createElement('p'), fresh = maps[now];
+    line.className = 'result';
+    line.textContent = (keep ? '지금 맵을 고쳤습니다: ' : '새로 만들었습니다: ') + CONTROLS.filter(c => has(c.tile) || c.id === 'gap').map(c => {
+      const a = old && c.count(old.tiles), b = c.count(fresh.tiles);
+      return `${c.name} ${old && a !== b ? a + '→' : ''}${b}${c.unit}`;
+    }).join(', ');
+    wait.append(line);
+    $('log').scrollTop = $('log').scrollHeight;
+    return;
+  }
+  bubble('ai bad', `맵을 만들지 못했습니다. ${lastError}`);
+  if (!retry) ask(`맵 만들기 실패: ${lastError} 조건을 완화해서 다시 만들어줘.`, true);     // 한 번만 스스로 고쳐 본다
+}
+
+function sendMessage() {
+  const text = $('message').value.trim();
+  if (!text || thinking || making) return;
+  $('message').value = '';
+  ask(text);
+}
+$('ask').onsubmit = e => { e.preventDefault(); sendMessage(); };
+$('message').onkeydown = e => { if (e.key === 'Enter' && !e.shiftKey && !e.isComposing) { e.preventDefault(); sendMessage(); } };
+
+for (const name of ['Params', 'Chat']) $('tab' + name).onclick = () => {
+  document.body.className = 'on-' + name.toLowerCase();
+  for (const one of ['Params', 'Chat']) $('tab' + one).setAttribute('aria-selected', one === name);
+  if (name === 'Chat') { $('log').scrollTop = $('log').scrollHeight; $('message').focus(); }
+};
+
+async function checkAi() {
+  const hints = document.createElement('div');
+  hints.className = 'hints';
+  let problem;
+  try { problem = (await (await fetch('/api/ai')).json()).problem; } catch { problem = '서버에 연결할 수 없습니다.'; }
+  if (problem) {
+    const box = bubble('ai bad', problem), again = document.createElement('button');
+    again.textContent = '다시 확인';
+    again.onclick = () => { box.remove(); checkAi(); };
+    box.append(again);
+    return;
+  }
+  if (talk.length || $('log').querySelector('.me')) return;
+  const p = document.createElement('p');
+  p.className = 'note'; p.textContent = '원하는 맵을 말하면 AI가 파라미터를 바꾸고 맵을 만듭니다.';
+  hints.append(p, ...HINTS.map(text => { const b = document.createElement('button'); b.textContent = text; b.onclick = () => ask(text); return b; }));
+  $('log').append(hints);
+}
+
+async function start() {     // samples 폴더의 이미지와 lvl을 준비만 한다. 맵은 사용자가 만들 때 만든다
+  panel();
+  try {
+    const found = await (await fetch('/api/basic')).json();
+    if (found.error) return say(found.error, true);
+    found.pictures = await Promise.all(found.tileset.map(loadPicture));
+    basic = found;
+    if (!sample && !chosen.image && !chosen.level) { sample = basic; say('준비됐습니다. 맵 만들기를 누르거나 AI 챗에 원하는 맵을 말해 주세요.'); panel(); }
+  } catch {
+    say('서버에 연결할 수 없습니다. app.py가 실행 중인지 확인해 주세요.', true);
+  }
+}
+start();
+checkAi();
 </script>
 </body>
 </html>

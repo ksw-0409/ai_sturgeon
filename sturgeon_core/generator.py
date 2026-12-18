@@ -3,12 +3,16 @@ import math
 import random
 from collections import deque
 
-from .common import ANY_TEXT, ENEMY_TEXT, GOAL_TEXT, GROUND_TEXT, OPEN_TEXTS, START_TEXT, VOID, check
+from .common import ANY_TEXT, EMPTY_TEXT, ENEMY_TEXT, GOAL_TEXT, GROUND_TEXT, OPEN_TEXTS, START_TEXT, VOID, check
 from .solver import Solver
 
 WEIGHT_PATTERN = 10000
 WEIGHT_DIST = 1
 WEIGHT_CUSTOM = 100
+WEIGHT_PLATFORM_SIZE = 2    # 분포 벌점과의 비율은 C++ 연구 코드(분포 10, 크기 20, 간격 10)와 같다
+WEIGHT_PLATFORM_GAP = 1
+HILL = (2, 3, 4)            # 계단으로 볼 높이. 1은 끝 깃발 받침과 구별이 안 된다
+SKY_HEIGHT = 4              # 바닥에서 이 칸 수보다 높은 곳을 공중으로 본다
 
 
 class Generator:
@@ -21,7 +25,9 @@ class Generator:
         self._vars = {}        # (행, 열) -> 타일 -> 변수
         self._pattern_vars = {}
         self._reach = None
-        self._partial = False  # 일부 타일이 고정됐는지
+        self._partial = False  # 일부 타일이 고정됐거나 중간 답이 필요한 조건이 있는지
+        self._quick = False    # 이전 맵을 유지하며 고치는 중인지
+        self._open = {}
         self._void = self.solver.make_var()
         self.solver.count([self._void], 1, 1)
         self._add_tiles(random.Random(seed) if seed else None, allowed)
@@ -44,10 +50,18 @@ class Generator:
 
     # ---- 패턴 규칙: 주변 타일 조합은 샘플에서 본 것만
 
-    def add_patterns(self, weight=None):
+    def add_patterns(self, weight=None, level=None):
+        """level(일부가 정해진 맵)이 있으면 새로 만드는 칸이 걸린 곳만 검사한다. 손으로 지운 곳이 남아 있어도 다른 곳을 고칠 수 있다."""
         dr_lo, dr_hi, dc_lo, dc_hi = self.scheme.range
+
+        def is_fixed(rr, cc):
+            return level is not None and all(level[r][c] != ANY_TEXT
+                                             for r in range(max(0, rr + dr_lo), min(self.rows, rr + dr_hi + 1))
+                                             for c in range(max(0, cc + dc_lo), min(self.cols, cc + dc_hi + 1)))
         for rr in range(-dr_hi, self.rows - dr_lo):
             for cc in range(-dc_hi, self.cols - dc_lo):
+                if is_fixed(rr, cc):
+                    continue
                 for t_in, pattern_ins in self.scheme.patterns.items():
                     options = []
                     for p_in, groups in pattern_ins.items():
@@ -104,10 +118,23 @@ class Generator:
 
     # ---- 도달 규칙: 시작에서 끝까지 갈 수 있어야 함
 
-    def add_reachability(self, moves, start_cols, goal_cols, open_texts=OPEN_TEXTS):
+    def _open_vars(self):
+        """칸 -> 지나갈 수 있는 칸이면 참인 변수."""
+        if not self._open:
+            tiles = self.scheme.tiles_with(OPEN_TEXTS + START_TEXT + GOAL_TEXT)
+            for rc, tile_vars in self._vars.items():
+                lits = [tile_vars[tile] for tile in tiles]
+                self._open[rc] = self.solver.make_var()
+                for lit in lits:
+                    self.solver.implies_any(lit, [self._open[rc]])
+                self.solver.implies_any(self._open[rc], lits)
+        return self._open
+
+    def add_reachability(self, moves, start_cols, goal_cols, max_step=None):
         """시작은 왼쪽 start_cols열, 끝은 오른쪽 goal_cols열 안에 둔다.
 
         샘플에 시작·끝 타일이 없으면 땅을 딛고 선 빈 칸을 시작과 끝으로 고른다.
+        max_step이 있으면 공중에서 공중으로 갈 때 높이 차가 그보다 큰 이동은 못 쓴다.
         """
         solver = self.solver
         nodes = list(self._vars)
@@ -118,6 +145,9 @@ class Generator:
         edges = []
         for rr, cc in nodes:
             for dest, need_open, need_closed in moves:
+                sky = self.rows - SKY_HEIGHT
+                if max_step is not None and rr < sky and rr + dest[0] < sky and abs(dest[0]) > max_step:
+                    continue
                 cells = [tuple((rr + dr, cc + dc) for dr, dc in part) for part in ((dest,), need_open, need_closed)]
                 if all(cell in self._vars for part in cells for cell in part):
                     edge = ((rr, cc), cells[0][0], cells[1], cells[2])
@@ -128,14 +158,8 @@ class Generator:
         node_var = {node: solver.make_var() for node in nodes}
         edge_var = {edge: solver.make_var() for edge in edges}
 
-        open_tiles = self.scheme.tiles_with(open_texts + START_TEXT + GOAL_TEXT)
-        open_var = {}
-        for node in nodes:
-            lits = [self._vars[node][tile] for tile in open_tiles]
-            open_var[node] = solver.make_var()
-            for lit in lits:
-                solver.implies_any(lit, [open_var[node]])
-            solver.implies_any(open_var[node], lits)
+        open_tiles = self.scheme.tiles_with(OPEN_TEXTS + START_TEXT + GOAL_TEXT)
+        open_var = self._open_vars()
         for ends, text in ((starts, START_TEXT), (goals, GOAL_TEXT)):
             if not self.scheme.tiles_with(text):
                 for (rr, cc), var in ends.items():
@@ -192,14 +216,13 @@ class Generator:
 
     # ---- 추가 조건
 
-    def add_heights(self, cols=None):
-        """타일을 샘플에서 나온 높이에만 놓는다. cols=(시작 열, 끝 열)이면 그 구간에만 적용한다."""
-        c0, c1 = cols or (0, self.cols)
-        for (rr, cc), tile_vars in self._vars.items():
-            if c0 <= cc < c1:
-                height = self.rows - 1 - rr
-                self.solver.count([var for tile, var in tile_vars.items()
-                                   if height not in self.scheme.tile_heights[tile]], 0, 0)
+    def add_heights(self, area=None, skip_texts=''):
+        """타일을 샘플에서 나온 높이에만 놓는다. area=(행 시작, 열 시작, 행 끝, 열 끝)이면 그 안에만 적용한다."""
+        for rr, cc in self._area(area):
+            height = self.rows - 1 - rr
+            self.solver.count([var for tile, var in self._vars[(rr, cc)].items()
+                               if height not in self.scheme.tile_heights[tile]
+                               and self.scheme.tile_to_text[tile] not in skip_texts], 0, 0)
 
     def add_count(self, texts, lo, hi, area=None, weight=None):
         """area=(행 시작, 열 시작, 행 끝, 열 끝) 안에서 texts 타일의 개수를 lo~hi로."""
@@ -220,7 +243,23 @@ class Generator:
             if level[rr][cc] != ANY_TEXT:
                 self.add_count(level[rr][cc], 1, 1, (rr, cc, rr + 1, cc + 1), weight)
 
+    def add_keep(self, level, weight=WEIGHT_DIST):
+        """level의 타일을 되도록 유지한다. 길이가 달라도 겹치는 열까지만 맞춘다. 분포 규칙 대신 쓴다."""
+        self._quick = True
+        check(len(level) == self.rows, '유지할 맵의 높이가 다름')
+        for (rr, cc), tile_vars in self._vars.items():
+            if cc < len(level[rr]):
+                lits = [tile_vars[tile] for tile in self.scheme.tiles_with(level[rr][cc]) if tile in tile_vars]
+                if lits:
+                    self.solver.count(lits, 1, 1, weight)
+                    # 바꿔야 한다면 다른 블록보다 빈 칸으로. 안 그러면 벽돌을 지운 자리에 아이템이 생긴다
+                    blank = [tile_vars[tile] for tile in self.scheme.tiles_with(EMPTY_TEXT) if tile in tile_vars]
+                    self.solver.count({*lits, *blank}, 1, 1, weight)
+
     def _area(self, area):
+        """area 안의 칸들. 사각형 하나 또는 겹치지 않는 사각형의 목록."""
+        if isinstance(area, list):
+            return [rc for one in area for rc in self._area(one)]
         r0, c0, r1, c1 = area or (0, 0, self.rows, self.cols)
         check(0 <= r0 < r1 <= self.rows and 0 <= c0 < c1 <= self.cols, '맵을 벗어난 영역: %s' % (area,))
         return [(rr, cc) for rr in range(r0, r1) for cc in range(c0, c1)]
@@ -229,23 +268,102 @@ class Generator:
         tiles = self.scheme.tiles_with(texts)
         return [(rc, tile, self._vars[rc][tile]) for rc in self._area(area) for tile in tiles]
 
-    def add_safe_start(self, distance, cols=None):
-        """시작에서 distance칸 안(과 그 왼쪽)에는 구멍과 적이 없다. cols 구간의 타일에만 적용한다."""
+    def add_safe_start(self, distance, area=None):
+        """시작에서 distance칸 안(과 그 왼쪽)에는 구멍과 적이 없다. area 안의 타일에만 적용한다."""
         check(self._reach is not None, '이동 규칙이 있어야 시작 안전 구역을 쓸 수 있습니다.')
         starts = self._reach[0]
-        c0, c1 = cols or (0, self.cols)
         enemies, opens = self.scheme.tiles_with(ENEMY_TEXT), self.scheme.tiles_with(OPEN_TEXTS)
-        for (rr, cc), tile_vars in self._vars.items():
-            if c0 <= cc < c1:
-                for tile in opens if rr == self.rows - 1 else enemies:
-                    for (_, start_col), start in starts.items():
-                        if cc <= start_col + distance:
-                            self.solver.implies_any(tile_vars[tile], [-start])
+        for rr, cc in self._area(area):
+            for tile in opens if rr == self.rows - 1 else enemies:
+                for (_, start_col), start in starts.items():
+                    if cc <= start_col + distance:
+                        self.solver.implies_any(self._vars[(rr, cc)][tile], [-start])
+
+    def add_hill(self):
+        """계단처럼 땅에서 솟은 곳을 하나 이상 만든다. 바닥에서 HILL 높이에 땅 타일이 있으면 된다."""
+        self.add_count(GROUND_TEXT, 1, len(HILL) * self.cols, (self.rows - 1 - max(HILL), 0, self.rows - min(HILL), self.cols))
+
+    def add_gap_width(self, min_width=1, max_width=None, area=None):
+        """구멍(맨 아래 줄에서 가로로 이어진 빈 칸) 하나하나의 너비. area가 있으면 거기 걸친 구멍에만 적용한다."""
+        _, c0, r1, c1 = area or (0, 0, self.rows, self.cols)
+        if r1 < self.rows:
+            return
+        is_open, rr = self._open_vars(), self.rows - 1
+        if max_width is not None:
+            for cc in range(max(0, c0 - max_width), min(c1, self.cols - max_width)):
+                self.solver.implies_any(is_open[(rr, cc)], [-is_open[(rr, cc + d)] for d in range(1, max_width + 1)])
+        for length in range(1, min_width):
+            for cc in range(max(0, c0 - length + 1), min(c1, self.cols - length + 1)):
+                sides = [is_open[(rr, side)] for side in (cc - 1, cc + length) if 0 <= side < self.cols]
+                self.solver.implies_any(is_open[(rr, cc)], [-is_open[(rr, cc + d)] for d in range(1, length)] + sides)
+
+    def add_platforms(self, min_size=1, max_size=None, min_gap=1, area=None):
+        """공중에 뜬 플랫폼의 길이와 그 사이 간격. (C++ AddPlatformSizeRules를 고친 것)
+
+        플랫폼은 가로로 이어진 막힌 칸 중 아래가 모두 빈 것이다. 땅에 얹힌 계단과 파이프는 세지 않는다.
+        최대 길이는 반드시 지키고, 최소 길이와 최소 간격은 되도록 지킨다.
+        area=(행 시작, 열 시작, 행 끝, 열 끝)이면 거기 걸친 곳에만 적용한다.
+        """
+        if not self._quick:    # 이전 맵을 유지할 때는 usc가 훨씬 빨리 다듬는다
+            self._partial = True
+        r0, c0, r1, c1 = area or (0, 0, self.rows, self.cols)
+        is_open = self._open_vars()
+        strong = 10 if self._quick else 1    # 이전 맵을 유지하는 것보다 사용자가 켠 크기 조건이 먼저다
+
+        def windows(length):
+            return range(max(0, c0 - length + 1), min(c1, self.cols - length + 1))
+
+        def floating(rr, columns):
+            """columns가 모두 막혀 있고 그 아래가 모두 빈 조건."""
+            return [-is_open[(rr, cc)] for cc in columns] + [is_open[(rr + 1, cc)] for cc in columns]
+
+        def forbid(lits, weight):
+            self.solver.implies_any(lits[0], [-lit for lit in lits[1:]], weight)
+
+        for rr in range(r0, min(r1, self.rows - 1)):
+            if max_size is not None:
+                for cc in windows(max_size + 1):
+                    forbid(floating(rr, range(cc, cc + max_size + 1)), None)
+            for length in range(1, min_size):
+                for cc in windows(length):
+                    sides = [is_open[(rr, side)] for side in (cc - 1, cc + length) if 0 <= side < self.cols]
+                    forbid(floating(rr, range(cc, cc + length)) + sides, WEIGHT_PLATFORM_SIZE * strong)
+            for length in range(1, min_gap):
+                for cc in windows(length):
+                    if cc > 0 and cc + length < self.cols:
+                        blank = [is_open[(rr, cc + d)] for d in range(length)]
+                        forbid(floating(rr, (cc - 1, cc + length)) + blank, WEIGHT_PLATFORM_GAP * strong)
+
+    def add_platform_reach(self, max_gap, area=None):
+        """같은 높이의 이웃한 공중 플랫폼 사이가 max_gap칸보다 넓지 않게 되도록 맞춘다. 쉬운 맵의 발판을 촘촘하게 할 때 쓴다."""
+        r0, c0, r1, c1 = area or (0, 0, self.rows, self.cols)
+        if not self._quick:
+            self._partial = True
+        strong = 10 if self._quick else 1
+        is_open, solver = self._open_vars(), self.solver
+        for rr in range(r0, min(r1, self.rows - 1)):
+            floats = []
+            for cc in range(self.cols):
+                var = solver.make_var()
+                solver.implies_any(var, [-is_open[(rr, cc)]])
+                solver.implies_any(var, [is_open[(rr + 1, cc)]])
+                solver.implies_any(is_open[(rr + 1, cc)], [is_open[(rr, cc)], var])
+                floats.append(var)
+            later = None    # 이 열부터 오른쪽에 플랫폼이 있는지
+            for cc in range(self.cols - 1, -1, -1):
+                left = cc - max_gap - 2
+                var = solver.make_var()
+                for lit in [floats[cc]] + ([later] if later else []):
+                    solver.implies_any(lit, [var])
+                later = var
+                if left >= 0 and left + 1 < c1 and cc > c0:    # left와 cc 사이의 빈 칸이 구역에 걸칠 때만
+                    blank = [-is_open[(rr, left + d)] for d in range(1, max_gap + 2)]
+                    solver.implies_any(floats[left], blank + [-later], WEIGHT_PLATFORM_GAP * strong)
 
     # ---- 풀이와 결과
 
     def solve(self, time_limit=120):
-        return self.solver.solve(time_limit, self._partial)
+        return self.solver.solve(time_limit, self._partial, self._quick)
 
     def get_level(self):
         level = [[None] * self.cols for _ in range(self.rows)]
