@@ -38,14 +38,14 @@ def load_scheme(sample_files, pattern='ring', divs=(1, 1)):
 def generate(scheme, rows, cols, seed=1, pattern_soft=False, use_patterns=True, use_dist=True, move='platform', ends=4,
              counts=(), more=(), less=(), level=None, keep=None,
              area=None, keep_heights=False, free_heights='', safe_start=0, platform=(1, None, 1),
-             platform_reach=None, gap_width=(1, None), hill=False, max_step=None, time_limit=120):
+             platform_reach=None, gap_width=(1, None), hill=False, max_step=None, max_wall=None, time_limit=120):
     """학습 결과(scheme)로 맵 하나를 만든다. 조건에 맞는 맵이 없으면 None, time_limit초 안에 못 찾으면 TimeoutError.
 
     counts: (타일, 최소, 최대, 영역 또는 None) 목록
     more, less: (타일, 영역 또는 None) 목록
     level: 일부가 정해진 맵. ','인 칸만 새로 만든다.
     keep: 되도록 유지할 이전 맵(','인 칸은 제외). 조건에 안 맞는 칸만 최소로 바뀐다. 타일 분포는 맞추지 않는다
-    area: (행 시작, 열 시작, 행 끝, 열 끝). 아래 조건을 이 구역에만 적용한다. 없으면 맵 전체
+    area: (행 시작, 열 시작, 행 끝, 열 끝) 또는 겹치지 않는 직사각형의 목록. 아래 조건을 이 구역에만 적용한다. 없으면 맵 전체
     keep_heights: 타일을 샘플과 같은 높이에만 놓는다. free_heights에 적은 타일은 예외
     safe_start: 시작에서 이 칸 수 안에는 구멍과 적이 없다. 0이면 끔
     platform: 플랫폼의 (최소 크기, 최대 크기 또는 None, 최소 간격)
@@ -53,6 +53,7 @@ def generate(scheme, rows, cols, seed=1, pattern_soft=False, use_patterns=True, 
     gap_width: 구멍 하나의 (최소 너비, 최대 너비 또는 None)
     hill: 계단처럼 땅에서 솟은 곳을 하나 이상 만든다
     max_step: 공중에서 한 번에 오르내릴 수 있는 높이. 없으면 제한 없음
+    max_wall: 오른쪽으로 갈 때 앞을 막는 벽의 최대 높이. 없으면 제한 없음
     """
     gen = Generator(scheme, rows, cols, seed)
     if use_patterns:
@@ -70,14 +71,18 @@ def generate(scheme, rows, cols, seed=1, pattern_soft=False, use_patterns=True, 
         gen.add_prefer(texts, where, more=True)
     for texts, where in less:
         gen.add_prefer(texts, where, more=False)
+    areas = area if isinstance(area, list) else [area]    # 잠근 구간을 뺀 곳은 직사각형 여러 개다
     if keep_heights:
         gen.add_heights(area, free_heights)
-    if tuple(platform) != (1, None, 1):
-        gen.add_platforms(*platform, area)
-    if platform_reach:
-        gen.add_platform_reach(platform_reach, area)
-    if tuple(gap_width) != (1, None):
-        gen.add_gap_width(*gap_width, area)
+    for one in areas:
+        if tuple(platform) != (1, None, 1):
+            gen.add_platforms(*platform, one)
+        if platform_reach:
+            gen.add_platform_reach(platform_reach, one)
+        if tuple(gap_width) != (1, None):
+            gen.add_gap_width(*gap_width, one)
+    if max_wall:
+        gen.add_wall_limit(max_wall, area)
     if hill:
         gen.add_hill()
     if safe_start:
@@ -181,6 +186,7 @@ def main():
     ap.add_argument('--platform-gap', type=int, default=1, metavar='칸', help='플랫폼 사이 최소 간격')
     ap.add_argument('--gap-width', type=int, nargs=2, metavar=('최소', '최대'), help='구멍 하나의 너비 범위. 최대 0은 제한 없음')
     ap.add_argument('--max-step', type=int, metavar='칸', help='공중에서 한 번에 오르내릴 수 있는 높이')
+    ap.add_argument('--max-wall', type=int, metavar='칸', help='오른쪽으로 갈 때 앞을 막는 벽의 최대 높이')
     ap.add_argument('--level', help='일부가 정해진 레벨 틀 (쉼표 칸만 새로 만듦)')
     ap.add_argument('--time', type=float, default=120, help='최대 풀이 시간(초)')
     args = ap.parse_args()
@@ -208,7 +214,7 @@ def main():
         result = generate(load_scheme(args.sample, args.pattern, args.divs), *args.size, seed=args.seed,
                           pattern_soft=args.pattern_soft, use_dist=not args.no_dist, move=args.move, ends=args.ends,
                           counts=counts, more=more, less=less, safe_start=args.safe_start,
-                          platform=platform, gap_width=(width[0], width[1] or None), max_step=args.max_step,
+                          platform=platform, gap_width=(width[0], width[1] or None), max_step=args.max_step, max_wall=args.max_wall,
                           level=read_level(args.level) if args.level else None, time_limit=args.time)
     except TimeoutError:
         sys.exit('%g초 안에 맵을 찾지 못했습니다. 맵을 줄이거나 --seed를 바꿔 보세요.' % args.time)

@@ -1,6 +1,6 @@
 """사용자의 말을 맵 파라미터로 바꾼다.
 
-.env에 API 키가 있으면 Claude API를, 없으면 PC에 설치된 Claude Code를 쓴다.
+.env에 API 키가 있으면 Claude API를, 없으면 PC에 설치된 Claude Code를 쓴다. 키가 만료됐으면 편집기는 Claude Code로 넘어가고 챗에 알린다.
 AI는 값만 제안하고, 여기서 이름과 범위를 검사한 값만 편집기에 넘긴다. AI에게 파일이나 명령 도구는 주지 않는다.
 """
 import json
@@ -21,6 +21,7 @@ TIME_LIMIT = 120
 COUNTS = {'item': (0, 20), 'gap': (0, 24), 'brick': (0, 40), 'pipe': (0, 6), 'enemy': (0, 20), 'block': (0, 40)}
 NUMBERS = {'cols': (16, 64), 'platformMin': (0, 8), 'platformMax': (0, 16), 'platformGap': (0, 8), 'platformGapMax': (0, 12), 'maxStep': (0, 3),
            'safeStart': (0, 16)}
+MAX_LOCKS = 8    # app.MAX_LOCKS와 같다
 
 
 NOT_SIGNED_IN = 'Claude Code에 로그인되어 있지 않습니다. 명령 창에서 claude를 실행해 로그인해 주세요.'
@@ -29,6 +30,10 @@ API_ERRORS = {401: 'API 키가 올바르지 않습니다. .env 파일의 ANTHROP
               404: '모델을 찾지 못했습니다. .env 파일의 MAP_AI_MODEL을 확인해 주세요.',
               429: 'API 사용 한도에 걸렸습니다. 잠시 뒤 다시 보내 주세요.',
               529: 'Claude API가 붐빕니다. 잠시 뒤 다시 보내 주세요.'}
+
+
+class BadKey(RuntimeError):
+    """API 키가 만료됐거나 틀렸다(401)."""
 
 
 def setting(name, default=None):
@@ -59,7 +64,8 @@ def _call_api(key, prompt):
             detail = json.load(err)['error']['message']
         except (ValueError, KeyError, TypeError):
             detail = '오류 번호 %d' % err.code
-        raise RuntimeError(API_ERRORS.get(err.code) or 'AI를 부르지 못했습니다. ' + detail[:300]) from None
+        kind = BadKey if err.code == 401 else RuntimeError
+        raise kind(API_ERRORS.get(err.code) or 'AI를 부르지 못했습니다. ' + detail[:300]) from None
     except (OSError, ValueError):
         raise RuntimeError('Claude API에 연결하지 못했습니다. 인터넷 연결을 확인해 주세요.') from None
     return ''.join(block.get('text', '') for block in answer.get('content', []) if block.get('type') == 'text')
@@ -92,13 +98,28 @@ def status():
     return None
 
 
-def ask(message, state, history):
-    """{'reply': 할 말, 'set': 검사를 통과한 변경 값, 'make': 맵을 만들지, 'keep': 지금 맵을 유지하며 고칠지}"""
+def ask(message, state, history, fallback=False):
+    """{'reply': 할 말, 'set': 검사를 통과한 변경 값, 'make': 맵을 만들지, 'keep': 지금 맵을 유지하며 고칠지}
+
+    fallback이 참이면 API 키가 만료됐을 때 Claude Code로 다시 묻고 'notice'에 알릴 말을 담는다.
+    평가 도구는 어느 경로를 쟀는지 섞이지 않게 끄고 쓴다.
+    """
     talk = ''.join('%s: %s\n' % ('사용자' if one['role'] == 'user' else '도우미', one['text']) for one in history[-12:])
     prompt = '## 현재 상태\n%s\n\n## 지금까지의 대화\n%s\n## 이번 말\n%s\n' % (
         json.dumps(state, ensure_ascii=False, indent=1), talk or '(없음)\n', message)
     key = setting('ANTHROPIC_API_KEY')
-    return parse(_call_api(key, prompt) if key else _call_claude_code(prompt))
+    if not key:
+        return parse(_call_claude_code(prompt))
+    try:
+        return parse(_call_api(key, prompt))
+    except BadKey as err:
+        if not fallback or shutil.which('claude') is None:
+            raise
+        try:
+            answer = parse(_call_claude_code(prompt))
+        except RuntimeError as other:
+            raise RuntimeError('%s Claude Code로도 연결하지 못했습니다. %s' % (err, other)) from None
+    return {**answer, 'notice': 'API 키가 만료됐거나 올바르지 않아서 이 PC의 Claude Code로 답했습니다. API 크레딧 대신 Claude 구독 사용량을 씁니다.'}
 
 
 def _call_claude_code(prompt):
@@ -151,8 +172,19 @@ def clean(values):
         elif name == 'section':
             if value is None:
                 result[name] = None
-            elif (isinstance(value, list) and len(value) in (2, 4)
-                  and all(isinstance(one, int) and not isinstance(one, bool) for one in value)
-                  and 1 <= value[0] <= value[1] and (len(value) == 2 or 1 <= value[2] <= value[3])):
+            elif is_area(value):
                 result[name] = value
+        elif name == 'locks':
+            # 목록 전체를 바꾼다. null이나 []는 잠금을 모두 푼다. 잘못된 구간은 빼고, MAX_LOCKS개까지만 받는다
+            if value is None:
+                result[name] = []
+            elif isinstance(value, list):
+                result[name] = [one for one in value if is_area(one)][:MAX_LOCKS]
     return result
+
+
+def is_area(value):
+    """[첫 열, 마지막 열] 또는 [첫 열, 마지막 열, 첫 행, 마지막 행]. 1부터 센다."""
+    return (isinstance(value, list) and len(value) in (2, 4)
+            and all(isinstance(one, int) and not isinstance(one, bool) for one in value)
+            and 1 <= value[0] <= value[1] and (len(value) == 2 or 1 <= value[2] <= value[3]))

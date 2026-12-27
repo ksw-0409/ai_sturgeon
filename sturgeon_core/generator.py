@@ -25,7 +25,8 @@ class Generator:
         self._vars = {}        # (행, 열) -> 타일 -> 변수
         self._pattern_vars = {}
         self._reach = None
-        self._partial = False  # 일부 타일이 고정됐거나 중간 답이 필요한 조건이 있는지
+        self._partial = False  # 일부 타일이 고정됐는지
+        self._polish = False   # 끝까지 다듬어야 지켜지는 소프트 조건(플랫폼 크기, 간격)이 있는지
         self._quick = False    # 이전 맵을 유지하며 고치는 중인지
         self._open = {}
         self._void = self.solver.make_var()
@@ -283,6 +284,20 @@ class Generator:
         """계단처럼 땅에서 솟은 곳을 하나 이상 만든다. 바닥에서 HILL 높이에 땅 타일이 있으면 된다."""
         self.add_count(GROUND_TEXT, 1, len(HILL) * self.cols, (self.rows - 1 - max(HILL), 0, self.rows - min(HILL), self.cols))
 
+    def add_wall_limit(self, max_wall, area=None):
+        """오른쪽으로 갈 때 앞을 막는 벽을 max_wall칸까지로 한다. 뛰어내리는 쪽(오른쪽 면)은 막지 않는다.
+
+        패턴은 3×3칸만 보므로 벽 전체의 높이를 모른다. 샘플 끝의 높은 계단이 뒤집히면 넘기 어려운 벽이 된다.
+        벽이 되는 칸이 모두 area 안일 때만 적용한다. 잠근 구간에 원래 있던 벽은 그대로 두고, 잠근 구간 바로 오른쪽에 새로 생기는 벽은 막는다.
+        """
+        is_open, cells = self._open_vars(), self._area(area)
+        inside = set(cells)
+        for rr, cc in cells:
+            wall = [(rr + d, cc) for d in range(max_wall + 1)]
+            if cc and wall[-1][0] < self.rows - 1 and inside.issuperset(wall):
+                left = [is_open[(row, cc - 1)] for row, _ in wall]
+                self.solver.implies_any(left[0], [-var for var in left[1:]] + [is_open[rc] for rc in wall])
+
     def add_gap_width(self, min_width=1, max_width=None, area=None):
         """구멍(맨 아래 줄에서 가로로 이어진 빈 칸) 하나하나의 너비. area가 있으면 거기 걸친 구멍에만 적용한다."""
         _, c0, r1, c1 = area or (0, 0, self.rows, self.cols)
@@ -304,8 +319,7 @@ class Generator:
         최대 길이는 반드시 지키고, 최소 길이와 최소 간격은 되도록 지킨다.
         area=(행 시작, 열 시작, 행 끝, 열 끝)이면 거기 걸친 곳에만 적용한다.
         """
-        if not self._quick:    # 이전 맵을 유지할 때는 usc가 훨씬 빨리 다듬는다
-            self._partial = True
+        self._polish = True
         r0, c0, r1, c1 = area or (0, 0, self.rows, self.cols)
         is_open = self._open_vars()
         strong = 10 if self._quick else 1    # 이전 맵을 유지하는 것보다 사용자가 켠 크기 조건이 먼저다
@@ -337,8 +351,7 @@ class Generator:
     def add_platform_reach(self, max_gap, area=None):
         """같은 높이의 이웃한 공중 플랫폼 사이가 max_gap칸보다 넓지 않게 되도록 맞춘다. 쉬운 맵의 발판을 촘촘하게 할 때 쓴다."""
         r0, c0, r1, c1 = area or (0, 0, self.rows, self.cols)
-        if not self._quick:
-            self._partial = True
+        self._polish = True
         strong = 10 if self._quick else 1
         is_open, solver = self._open_vars(), self.solver
         for rr in range(r0, min(r1, self.rows - 1)):
@@ -363,7 +376,7 @@ class Generator:
     # ---- 풀이와 결과
 
     def solve(self, time_limit=120):
-        return self.solver.solve(time_limit, self._partial, self._quick)
+        return self.solver.solve(time_limit, self._partial, self._quick, self._polish)
 
     def get_level(self):
         level = [[None] * self.cols for _ in range(self.rows)]

@@ -3,6 +3,7 @@ import os
 import re
 import sys
 import unittest
+from unittest import mock
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, ROOT)
@@ -11,7 +12,7 @@ import ai  # noqa: E402
 import app  # noqa: E402
 from generate import Painter, generate, platform_problems  # noqa: E402
 from sturgeon_core.common import read_level  # noqa: E402
-from sturgeon_core.learn import learn  # noqa: E402
+from sturgeon_core.learn import learn, tallest_wall  # noqa: E402
 from sturgeon_core.moves import platform_moves  # noqa: E402
 
 AIR_ROWS = [''.join(row) for row in read_level(os.path.join(ROOT, 'samples', 'mario-1-1-clean.lvl'))]    # 벽돌 위와 허공에도 적이 있는 맵
@@ -27,9 +28,9 @@ def make_map(req):
 
 class CoreTest(unittest.TestCase):
     def check_path(self, result):
-        """솔버의 답을 믿지 않고 경로의 모든 이동을 다시 확인한다."""
+        """솔버의 답을 믿지 않고 경로의 모든 이동을 다시 확인한다. 적(E)과 동전(o)은 엔진처럼 지나갈 수 있는 칸으로 본다(밟을 수 있다)."""
         tiles, path = result['tiles'], result['path']
-        is_open = lambda rr, cc: tiles[rr][cc] in '-{}'
+        is_open = lambda rr, cc: tiles[rr][cc] in '-Eo{}'
         self.assertEqual(tiles[path[0][0]][path[0][1]], '{')
         self.assertEqual(tiles[path[-1][0]][path[-1][1]], '}')
         for (fr, fc), (tr, tc) in zip(path, path[1:]):
@@ -85,6 +86,27 @@ class CoreTest(unittest.TestCase):
             self.assertLessEqual(sum(platform_problems(result['tiles'], 3, 6, 3)), 1)
             stairs += ''.join(result['tiles'][:-1]).count('X')
         self.assertGreater(stairs, 10)    # 최소 크기를 켜도 계단이 나온다
+
+    def test_wall_limit(self):
+        """오른쪽으로 갈 때 앞을 막는 벽은 샘플처럼 4칸까지. 뛰어내리는 쪽은 높아도 된다."""
+        drop = ['-----', 'XX---', 'XX---', 'XX---', 'XXXXX']
+        self.assertEqual((tallest_wall(drop), tallest_wall([row[::-1] for row in drop])), (0, 3))
+        self.assertEqual(learn([AIR_ROWS]).max_wall, 4)    # 샘플 끝의 8칸 계단은 높은 면이 오른쪽이다
+        # 15열에 높이만큼 벽을 세우라고 하면, 4칸은 되고 그보다 높으면 만들 수 없어야 한다
+        def build(height, max_wall, area=None):
+            level = [[','] * 32 for _ in range(14)]
+            for rr in range(13 - height, 13):
+                level[rr][14:16] = '-X'
+            return generate(SAMPLE, 14, 32, seed=1, level=level, max_wall=max_wall, area=area)
+        self.assertGreaterEqual(tallest_wall(build(8, None)['tiles']), 8)
+        self.assertIsNone(build(8, 4))
+        self.assertIsNone(build(8, 4, (0, 15, 14, 32)))    # 왼쪽이 잠긴 구간이어도 새로 생기는 벽은 막는다
+        self.assertGreaterEqual(tallest_wall(build(8, 4, (0, 16, 14, 32))['tiles']), 8)    # 잠근 구간에 원래 있던 벽은 그대로 둔다
+        for seed in (1, 2, 3):
+            result = generate(SAMPLE, 14, 32, seed=seed, max_wall=4, hill=True)
+            self.assertLessEqual(tallest_wall(result['tiles']), 4)
+            self.check_path(result)
+        self.assertEqual(tallest_wall(build(4, 4)['tiles']), 4)
 
     def test_gap_width(self):
         """구멍 하나하나의 너비와 정확한 개수. 적은 땅 위에만 있어야 한다."""
@@ -158,6 +180,56 @@ class CoreTest(unittest.TestCase):
         self.assertEqual(more['tiles'][13][11:16], '-----')
         self.assertIn('깃발', app.why_impossible({**base, 'area': (12, 26, 14, 32), 'counts': {'gap': 6}}))
 
+    def test_locks(self):
+        """잠근 칸은 그대로이고 나머지만 바뀐다. 타일 수는 잠근 칸까지 센다. 잠근 구간 경계를 넘는 이동까지 모두 다시 확인한다."""
+        base = {'cols': 32, 'seed': 1, 'keepHeight': True, 'safeStart': 5, 'counts': {'gap': 4, 'enemy': 3}}
+        tiles = make_map(base)['tiles']
+        for locks in ([[0, 10, 14, 20]],                    # 가운데 위아래 전체
+                      [[0, 0, 14, 9]], [[0, 24, 14, 32]],   # 시작 쪽, 끝 쪽
+                      [[3, 8, 8, 24]],                      # 공중만
+                      [[0, 4, 14, 10], [0, 18, 14, 26]]):   # 두 곳
+            changed = 0
+            for seed in (2, 3):
+                result = make_map({**base, 'seed': seed, 'tiles': tiles, 'locks': locks})
+                new, path = result['tiles'], result['path']
+                self.check_path(result)
+                self.assertEqual(result['locks'], locks)
+                for rr in range(14):
+                    for cc in range(32):
+                        if app.is_locked(locks, rr, cc):
+                            self.assertEqual(new[rr][cc], tiles[rr][cc], (locks, rr, cc))
+                        else:
+                            changed += new[rr][cc] != tiles[rr][cc]
+                self.assertTrue(4 <= new[13].count('-') <= 6 and 3 <= ''.join(new).count('E') <= 5, new)
+                for _, c0, _, c1 in (one for one in locks if one[0] == 0 and one[2] == 14 and 0 < one[1] and one[3] < 32):
+                    # 위아래 전체를 잠갔으면 경로는 새로 만든 칸에서 잠근 칸으로 들어갔다가 다시 나와야 한다
+                    moves = list(zip(path, path[1:]))
+                    self.assertTrue(any(a[1] < c0 <= b[1] for a, b in moves) and any(a[1] < c1 <= b[1] for a, b in moves), path)
+            self.assertGreater(changed, 10, locks)
+        # 지금 맵을 유지하며 고칠 때도 잠근 칸은 반드시 그대로다
+        locks = [[0, 12, 14, 22]]
+        harder = make_map({**base, 'counts': {'gap': 6, 'enemy': 4}, 'tiles': tiles, 'keep': True, 'locks': locks})['tiles']
+        self.assertTrue(all(harder[rr][cc] == tiles[rr][cc] for rr, cc in app.locked_cells(locks, 14, 32)))
+        self.assertEqual((harder[13].count('-'), ''.join(harder).count('E')), (6, 4))
+
+    def test_lock_errors(self):
+        """잠금 때문에 못 만드는 경우는 조용히 풀지 않고 이유를 알린다."""
+        base = {'cols': 32, 'seed': 1, 'keepHeight': True, 'safeStart': 5}
+        tiles = make_map({**base, 'counts': {'enemy': 3}})['tiles']
+        enemies = [cc for cc in range(32) if 'E' in ''.join(row[cc] for row in tiles)]
+        with self.assertRaisesRegex(RuntimeError, r'잠근 구간에 적 \d+마리'):    # 잠근 곳에 있는 것보다 적게
+            make_map({**base, 'tiles': tiles, 'locks': [[0, enemies[0], 14, enemies[0] + 1]], 'counts': {'enemy': 0}})
+        wall = [row[:14] + 'XX' + row[16:] for row in tiles]    # 위아래로 막힌 벽을 잠그면 길이 없다
+        with self.assertRaisesRegex(RuntimeError, '길을 막아서'):
+            make_map({**base, 'tiles': wall, 'locks': [[0, 14, 14, 16]]})
+        self.assertFalse(app.blocked_by_locks(wall, [[2, 14, 14, 16]]))    # 위가 열려 있으면 넘어갈 수 있다
+        with self.assertRaisesRegex(RuntimeError, '새로 만들 칸이 없습니다'):
+            make_map({**base, 'tiles': tiles, 'locks': [[0, 0, 14, 32]]})
+        with self.assertRaisesRegex(RuntimeError, '같은 크기'):
+            make_map({**base, 'cols': 40, 'tiles': tiles, 'locks': [[0, 0, 14, 8]]})
+        self.assertEqual(app.free_rects((0, 0, 14, 32), [(5, 10, 9, 20)]),
+                         [(0, 0, 5, 32), (5, 0, 9, 10), (5, 20, 9, 32), (9, 0, 14, 32)])
+
     def test_air_enemies(self):
         """공중에도 적이 있는 샘플이면 땅이 모자란 조건도 풀리고, 다른 것을 지울 때 떠 있는 적은 남아야 한다."""
         base = {'cols': 32, 'seed': 1, 'keepHeight': True, 'safeStart': 2}
@@ -184,7 +256,7 @@ class CoreTest(unittest.TestCase):
         self.assertLessEqual(after, 1)
 
     def test_difficulty(self):
-        """쉬움, 보통, 어려움으로 갈수록 발판은 작아지고 간격은 넓어지고 구멍은 넓어져야 한다. 값은 ai_prompt.md의 2, 3, 4단계다."""
+        """쉬움, 보통, 어려움으로 갈수록 발판은 작아지고 간격은 넓어지고 구멍은 넓어져야 한다. 값은 ai_prompt.md의 2, 3, 4단계(64열)를 32~36열로 줄인 것이다. 64열은 한 장에 10초가 넘어 테스트가 너무 길어진다."""
         steps = [({'item': 6, 'enemy': 2, 'gap': 4, 'brick': 14}, {'min': 3, 'max': 6, 'far': 4}),
                  ({'item': 4, 'enemy': 4, 'gap': 9, 'brick': 11}, {'min': 2, 'max': 4, 'gap': 2, 'far': 6}),
                  ({'item': 2, 'enemy': 6, 'gap': 12, 'brick': 9}, {'max': 3, 'gap': 4})]
@@ -235,6 +307,32 @@ class CoreTest(unittest.TestCase):
         self.assertEqual(answer, {'reply': '네', 'make': True, 'keep': False,
                                   'set': {'gap': 24, 'platformMin': 0, 'enemy': None, 'section': [3, 9, 4, 6]}})
         self.assertEqual(ai.parse('그냥 말'), {'reply': '그냥 말', 'set': {}, 'make': False, 'keep': False})
+        locks = ai.parse('{"reply": "", "set": {"locks": [[1, 10], [3, 2], [20, 26, 1, 9], "x"]}, "make": true}')['set']['locks']
+        self.assertEqual(locks, [[1, 10], [20, 26, 1, 9]])    # 잘못된 구간은 뺀다
+        self.assertEqual(ai.clean({'locks': None}), {'locks': []})
+
+    def test_ai_expired_key(self):
+        def expired(key, prompt):
+            raise ai.BadKey('키 오류')
+
+        def broken(prompt):
+            raise RuntimeError('로그인 안 됨')
+
+        good = '{"reply": "네", "set": {"enemy": 3}, "make": true}'
+        with mock.patch.object(ai, 'setting', return_value='key'), mock.patch.object(ai.shutil, 'which', return_value='claude'), \
+                mock.patch.object(ai, '_call_api', expired), mock.patch.object(ai, '_call_claude_code', return_value=good) as code:
+            with self.assertRaises(ai.BadKey):    # 평가 도구처럼 따로 켜지 않으면 넘어가지 않는다
+                ai.ask('적 3마리', {}, [])
+            code.assert_not_called()
+            answer = ai.ask('적 3마리', {}, [], fallback=True)
+            self.assertEqual(answer['set'], {'enemy': 3})
+            self.assertIn('Claude Code', answer['notice'])
+            with mock.patch.object(ai, '_call_claude_code', broken), self.assertRaisesRegex(RuntimeError, '키 오류.*로그인 안 됨'):
+                ai.ask('적 3마리', {}, [], fallback=True)
+            with mock.patch.object(ai, '_call_api', return_value=good):    # 키가 멀쩡하면 안내가 없다
+                self.assertNotIn('notice', ai.ask('적 3마리', {}, [], fallback=True))
+            with mock.patch.object(ai, '_call_api', side_effect=RuntimeError('한도')), self.assertRaisesRegex(RuntimeError, '^한도$'):
+                ai.ask('적 3마리', {}, [], fallback=True)
 
     def test_impossible(self):
         self.assertIsNone(generate(SAMPLE, 14, 16, counts=[('-', 16, 16, (13, 0, 14, 16))]))

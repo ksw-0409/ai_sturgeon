@@ -3,6 +3,7 @@
 변수는 양의 정수이고, 부호를 뒤집으면 부정이다.
 weight가 None이면 반드시 지킬 제약, 정수이면 어길 때 드는 벌점이다.
 """
+import os
 import time
 
 import clingo
@@ -10,6 +11,10 @@ import clingo
 from .common import check
 
 FAST_PART = 0.25    # 제한 시간 중 빠른 방식(usc)에 쓸 비율
+POLISH_ALONE = 2    # polish일 때 usc를 혼자 돌릴 시간(초). 이 안에 풀리면 같은 난수 번호에서 늘 같은 맵이 나온다
+POLISH_FAST = 30    # 그 뒤 여러 스레드로 usc를 돌릴 최대 시간(초)
+QUICK_POLISH = 20   # quick일 때의 POLISH_FAST
+THREADS = min(4, os.cpu_count() or 1)
 GOOD_ENOUGH = 10    # bb 방식에서 답을 찾은 뒤 더 나은 답을 찾아볼 최대 시간(초)
 QUICK_FAST = 6      # quick일 때 빠른 방식(usc)에 쓸 최대 시간(초)
 QUICK_ENOUGH = 4    # quick일 때의 GOOD_ENOUGH
@@ -74,16 +79,23 @@ class Solver:
         """lits가 모두 참인 경우를 금지한다. penalty가 있으면 벌점을 내고 허용한다."""
         self._backend.add_rule(list(penalty), list(lits))
 
-    def solve(self, time_limit=120, partial=False, quick=False):
+    def solve(self, time_limit=120, partial=False, quick=False, polish=False):
         """답을 찾으면 True, 없으면 False. 시간 안에 하나도 못 찾으면 TimeoutError.
 
         usc는 새 맵에서 빠르지만 중간 답이 없고, bb는 답을 찾은 뒤 점점 개선한다.
-        그래서 usc로 먼저 풀고 늦어지면 bb로 바꾼다. partial(일부가 고정된 맵)이면 bb만 쓴다.
+        그래서 usc로 먼저 풀고 늦어지면 bb로 바꾼다. partial(일부가 고정된 맵)이면 polish가 아닌 한 bb만 쓴다.
+        polish(플랫폼처럼 끝까지 다듬어야 지켜지는 조건이 있음)이면 usc를 여러 스레드로 더 돌린다. bb는 큰 맵에서 다듬는 도중에 끊긴다.
         quick이면 빠른 방식을 오래 붙잡지 않고, 답을 찾은 뒤에도 짧게만 개선한다.
         """
         self._backend.__exit__(None, None, None)
         done = False
-        if not partial:
+        if polish:
+            done = self._run('usc', min(POLISH_ALONE, time_limit / 6))
+            if not done:    # usc는 운에 따라 오래 걸려서, 여러 스레드가 따로 찾다가 하나라도 끝나면 멈춘다
+                self._ctl.configuration.solve.parallel_mode = '%d,compete' % THREADS
+                done = self._run('usc', min(QUICK_POLISH if quick else POLISH_FAST, time_limit / 2))
+            time_limit /= 3    # 남은 시간에는 bb로 쓸 수 있는 맵이라도 찾는다
+        elif not partial:
             fast_limit = min(QUICK_FAST, time_limit * FAST_PART) if quick else time_limit * FAST_PART
             done = self._run('usc', fast_limit)
             time_limit -= fast_limit

@@ -9,6 +9,7 @@ JUMP_ARCS = [
     [(-1, 0), (-2, 0), (-3, 0), (-4, 0), (-4, 1)],
     [(-1, 0), (-1, 1), (-2, 1), (-2, 2), (-3, 2), (-3, 3), (-4, 3), (-4, 4)],
 ]
+JUMP_HEIGHT = max(-dr for arc in JUMP_ARCS for dr, _ in arc)
 
 
 def platform_moves(jump_arcs=None):
