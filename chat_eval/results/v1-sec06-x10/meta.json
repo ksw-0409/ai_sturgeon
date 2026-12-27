@@ -1,0 +1,8 @@
+{
+ "날짜": "2026-12-18 20:09",
+ "모델": "claude-sonnet-5-5",
+ "호출 경로": "PC의 Claude Code(claude -p)",
+ "지침": "v1 (20bf5fb0)",
+ "평가 세트": "chat_eval/cases.json (요청 1개)",
+ "반복": 10
+}
